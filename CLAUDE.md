@@ -7,6 +7,155 @@ Installed modules: core, gestures, sync, app-header, modal-dialog, toast
 
 ---
 
+## About this app
+
+### Purpose
+
+Point Capture records what happens in a fencing bout — touches, cards, the
+clock, period changes — as an append-only event log that can be reviewed,
+enriched or reconstructed afterwards.
+
+**The data structure matters more than the app.** The aim is a detailed,
+durable way to describe a fencing bout; the capture UI is how that gets
+exercised and proven. Where the two conflict, favour the longevity and
+completeness of the data object over convenience in the app — including
+carrying concepts the UI cannot yet capture.
+
+### Context of use
+
+At the side of a piste, standing, one-handed, phone held low while watching
+the fencers rather than the screen — often in a noisy hall. Phone only.
+Firefox and Chrome on Android are the targets; iOS Safari is not supported.
+Logging from video is planned but deliberately deferred; the simplest live
+case came first.
+
+### Users
+
+- **Referee** — officiates a live bout, recording touches and cards as they
+  happen. The only persona the current UI serves.
+- **Analyst** — receives a referee's bout and enriches it, typically from
+  video. May or may not be the same person. Not yet built.
+- **Observer** — a fencer's friend following the bout and inputting, enriching
+  later. Same data, different hands.
+
+The three capture presets (`referee-basic`, `standard`, `full-analyst`) are a
+**UI concern only** — they control which optional fields the Capture screen
+offers, never what an event may contain. The data must stay compatible across
+all personas and across the other fencing apps.
+
+### Key flows
+
+1. **Start a bout** — weapon and format (Pool 5 / DE 15 / custom), then
+   straight into capture.
+2. **Run the clock** — tap the band to start; a tap *anywhere* halts it,
+   because the real-world error is forgetting to stop it.
+3. **Score a touch** — hold a half, deliberately not a tap. DOUBLE for
+   simultaneous épée touches.
+4. **Card a fencer** — rack, swipe the full-screen picker, apply. A red also
+   awards the opponent a point.
+5. **Correct the record** — open the log deck, swipe a row left to void a
+   touch or withdraw a card.
+6. **End the bout** — from the deck, with confirmation. The score is settled
+   and the log stays defensible.
+7. **Share or receive a bout** — after the fact, possibly to another fencing
+   app. Not yet built.
+8. **Review it** — visualisation that makes a bout genuinely understandable is
+   a key intended output. Not yet built.
+
+### Data model
+
+Ten event types, append-only, replayed in full on boot.
+`app/shared/vocabulary/events.js` is the authoritative list; **changes are
+additive only** — renaming a type orphans every past event, and repurposing
+one silently reinterprets history.
+
+`bout:created` · `touch:scored` · `touch:voided` · `card:issued` ·
+`card:revoked` · `clock:updated` · `priority:assigned` · `timeout:called` ·
+`bout:completed` · `bout:deleted`
+
+The fold produces one aggregate per bout:
+`{ bout, touches, officiating, clock }`.
+
+Rules the data encodes:
+
+- **Scores are derived**, never trusted incrementally — recomputed from
+  surviving touches on every void.
+- **Nothing is deleted.** Voids and revocations are compensating events;
+  `bout:deleted` is a soft flag.
+- **Simultaneous touches share a `pairId`** and are scored atomically, so
+  neither reads as having arrived first.
+- **A red card's point is a real `touch:scored`**, linked by
+  `awardedByCardId` — not a special case in the reducer.
+- **Anything referenceable carries a caller-supplied id**, because the store's
+  event id does not exist at dispatch time.
+- **An unknown event type is stored, re-shared and ignored** — never
+  rejected. This is what lets the apps ship independently.
+- **`valid: false` is the referee's own call** for off-target. It needs no
+  separate concept.
+- **No access control lives in the data.** Anyone holding a bout can modify
+  it.
+
+#### Planned additions
+
+- **Actions belong in the data object**, to be added before the UI captures
+  them: the action on a touch, and eventually actions that never land. Adding
+  an event type later is easy; changing one is not.
+- **Intentions are out of scope for now** — why an action was performed, or
+  what the fencer was attempting. Valuable for training, not yet.
+- **P-cards need handling, via a second dimension.** Passivity cards are
+  separate from disciplinary cards under FIE rules: a fencer can hold both a
+  yellow and a P-yellow, and they do not accumulate together. The current
+  `cardType` is `yellow`/`red`/`black` only and cannot express this.
+  **Decided:** keep `cardType` and add
+  `cardClass: 'disciplinary' | 'passivity'`, rather than inventing
+  `p-yellow`-style types. That models the actual rule instead of encoding it
+  in string prefixes, and lets an analyst ask "how many reds?" per class.
+  `cardCounts` is derived, so reshaping it costs nothing stored.
+- Body location, piste location and context tags exist as preset field names
+  but not as events. Whether they extend `touch:scored` or arrive as separate
+  enrichment events is undecided, as is whether `officiating` should keep
+  bundling cards with timeouts — an FIE rules review would inform that.
+
+### Constraints
+
+- **Operated by feel.** The halves fill the screen; there is no small target
+  to locate. The referee's attention is on the fencers.
+- **State readable across the piste.** A running clock floods every surface
+  violet — green and red are the fencers, yellow/red/black are cards.
+- **Layout never shifts.** Period-button slots stay reserved so the clock does
+  not move as controls appear.
+- **Dangerous actions out of thumb reach.** Ending a bout lives in the deck;
+  the bottom-right corner belongs to scoring.
+- **Pull-to-refresh is disabled** — a downward swipe closes the log deck.
+  State does survive a reload, so this is a gesture conflict rather than a
+  data risk. Live bouts will reopen the question.
+- **Haptics are never information.** `navigator.vibrate` is a silent no-op on
+  Firefox for Android, so every pulse is backed by a visible change and a
+  sound.
+- **No patches in `_lib/`** — upstream to Socle instead.
+- **No formatter.** ESLint runs on correctness rules only; the hand-aligned
+  string tables and comment blocks are deliberate.
+
+### Common mistakes
+
+- **Assuming `Date.now()` ordering is reliable.** An awaited IDB round-trip
+  can finish inside the same millisecond, so two sequential dispatches can
+  share a timestamp. Pair on ids, never on order — this caused a real bug
+  where a red card and its point rendered as two rows.
+- **Reading a column of scores as a tally.** A voided row's score is a frozen
+  snapshot from when it was voided. *Open question:* a better presentation
+  might show both the original and the correction, since `touch:voided` is
+  already its own event.
+- **Treating the shared reducer's flat `state.bouts` shape as universal.**
+  That is this app's placement; a competition app holds bouts under pools and
+  brackets, and should import `applyBoutEvent` and place the result itself.
+- **Case-transforming a translated string.** `name.toLowerCase()` is wrong in
+  any language that capitalises nouns.
+- **Forgetting scores are derived.** Full replay is cheap for one bout; the
+  competition app will need to revisit this at scale.
+
+---
+
 ## Stack
 
 - Vanilla JS, CSS, HTML — no runtime dependencies
