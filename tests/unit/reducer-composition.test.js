@@ -6,7 +6,7 @@ function evt(type, payload, overrides = {}) {
 }
 
 // This app's own reducer composes the shared reducer (fencing-shared/
-// schema/reducer.js, symlinked at app/shared/schema/) with Point-Assaut-
+// schema/reducer.js, submoduled at app/shared/schema/) with Point-Capture-
 // specific extensions — see app/store/reducer.js. Behavior common to every
 // fencing app is covered by reducer.test.js against the shared reducer
 // directly; this file only covers what this app's own layer adds on top.

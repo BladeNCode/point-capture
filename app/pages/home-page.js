@@ -4,7 +4,7 @@ import { Gestures } from '../../_lib/modules/gestures/gestures.js';
 import { toast } from '../../_lib/modules/toast/toast.js';
 import { dispatch } from '../../_lib/core/store/store.js';
 import { navigate } from '../../_lib/core/router/router.js';
-import { DEFAULT_PRESET_ID, FORMAT_PRESETS, DEFAULT_FORMAT_PRESET_ID, getFormatPreset } from '../store/presets.js';
+import { DEFAULT_PRESET_ID, FORMAT_PRESETS, DEFAULT_FORMAT_PRESET_ID, getFormatPreset, DEFAULT_PERIOD_SECONDS } from '../store/presets.js';
 import { uuid } from '../store/uuid.js';
 import { BOUT_CREATED, BOUT_DELETED } from '../shared/vocabulary/events.js';
 
@@ -246,7 +246,7 @@ class HomePage extends AppElement {
     if (preset.format) return preset.format;
 
     const targetScore = Number(sr.querySelector('#custom-target-score-input').value) || 15;
-    const periodLengthSeconds = Number(sr.querySelector('#custom-period-length-input').value) || 180;
+    const periodLengthSeconds = Number(sr.querySelector('#custom-period-length-input').value) || DEFAULT_PERIOD_SECONDS;
     const periodCount = Number(sr.querySelector('#custom-period-count-input').value) || 3;
     return { targetScore, periodLengthSeconds, periodCount };
   }

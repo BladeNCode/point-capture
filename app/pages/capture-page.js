@@ -9,6 +9,7 @@ import { dispatch } from '../../_lib/core/store/store.js';
 import { navigate } from '../../_lib/core/router/router.js';
 import { loadSoundPrefs, saveSoundPrefs, WARNING_MARKS } from '../store/sound-prefs.js';
 import { uuid } from '../store/uuid.js';
+import { DEFAULT_PERIOD_SECONDS } from '../store/presets.js';
 import '../shared/capture/touch-target.js';
 import '../shared/capture/match-timer.js';
 import '../shared/capture/card-rack.js';
@@ -484,7 +485,7 @@ class CapturePage extends AppElement {
     let remainingSeconds = saved.remainingSeconds;
     if (saved.running && Number.isFinite(saved.at)) {
       const elapsed = (Date.now() - saved.at) / 1000;
-      const periodLength = Number(this._bout?.format?.periodLengthSeconds) || 180;
+      const periodLength = Number(this._bout?.format?.periodLengthSeconds) || DEFAULT_PERIOD_SECONDS;
       if (elapsed >= 0 && elapsed <= periodLength) {
         remainingSeconds = Math.max(0, remainingSeconds - elapsed);
       }

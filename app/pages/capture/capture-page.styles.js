@@ -443,13 +443,5 @@ export const captureStyles = `
         }
         .chip-group button[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-subtle); font-weight: var(--font-weight-bold); }
 
-        .officiating-columns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-        .officiating-columns h4 { text-align: center; font-size: var(--font-size-body); margin-block-end: var(--space-2); }
-        .stack { display: flex; flex-direction: column; gap: var(--space-2); }
-        .row { display: flex; gap: var(--space-2); }
-        .row button { flex: 1; }
-        button.card-yellow { background: #E8B923; color: #1a1a1a; border: none; }
-        button.card-red { background: #E5382F; color: #fff; border: none; }
-        button.card-black { background: #1a1a1a; color: #fff; border: none; }
         .priority-note { color: var(--color-text-secondary); font-size: var(--font-size-caption); }
 `;

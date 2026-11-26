@@ -57,13 +57,19 @@ export function isOnTarget(weapon, zone) {
 }
 
 // Bout format presets — a separate concept from the capture presets above.
+// 3:00, the standard FIE period length. Both presets below use it, and
+// capture-page falls back to it when a bout carries no format at all.
+// match-timer keeps its own private copy as a standalone-component default
+// and cannot import this one: shared code must not depend on app code.
+export const DEFAULT_PERIOD_SECONDS = 180;
+
 // These configure the bout's *scoring rules* (target score, period
 // structure), not what capture fields are visible. App-local (Point
-// Assaut), even though the resulting `format` shape on Bout is shared
+// Capture), even though the resulting `format` shape on Bout is shared
 // schema (doc 06) — same split as capture presets vs. touch:scored.
 export const FORMAT_PRESETS = [
-  { id: 'pool', labelKey: 'preset.pool', format: { targetScore: 5, periodLengthSeconds: 180, periodCount: 1 } },
-  { id: 'de', labelKey: 'preset.de', format: { targetScore: 15, periodLengthSeconds: 180, periodCount: 3 } },
+  { id: 'pool', labelKey: 'preset.pool', format: { targetScore: 5, periodLengthSeconds: DEFAULT_PERIOD_SECONDS, periodCount: 1 } },
+  { id: 'de', labelKey: 'preset.de', format: { targetScore: 15, periodLengthSeconds: DEFAULT_PERIOD_SECONDS, periodCount: 3 } },
   { id: 'custom', labelKey: 'preset.custom', format: null }, // null signals "use the custom fields the user filled in"
 ];
 

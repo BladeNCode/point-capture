@@ -371,7 +371,7 @@ Writes exactly these paths and nothing else (confirmed against the CLI):
 `_lib/core/`, `_lib/modules/<installed>`, `_lib/lib-version.json`,
 `_lib/.lib-manifest.json`, `utils/build.js`, and `package.json`
 devDependencies. **Nothing under `app/` is touched** — which is why our
-shared symlink lives at `app/shared` and no longer at `_lib/fencing`.
+shared submodule lives at `app/shared` and no longer at `_lib/fencing`.
 
 Two things that are therefore *not* pristine in `_lib/` by design: the CLI
 patches `--color-accent` into `core/styles/tokens.css`, and manifest hashes
