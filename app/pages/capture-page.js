@@ -117,6 +117,13 @@ class CapturePage extends AppElement {
     this.listen(sr.querySelector('#tap-b'), 'touch-score', () => this._onScore('B'));
     this.listen(sr.querySelector('#double-btn'), 'touch-score', () => this._logDouble());
 
+    // The cross-fill flash begun in _onScore holds at full while the
+    // referee's finger is still down (touch-target only fires this once
+    // it lifts) — see _endCrossFlash for how long they held decides the
+    // fade.
+    this.listen(sr.querySelector('#tap-a'), 'touch-score-released', e => this._endCrossFlash('A', e.detail.heldMs));
+    this.listen(sr.querySelector('#tap-b'), 'touch-score-released', e => this._endCrossFlash('B', e.detail.heldMs));
+
     // Any tap, anywhere, stops the clock. Only the clock band can start it
     // again — so a stray touch is always safe (it can only halt, never
     // resume or score) while still doing the thing referees most often
@@ -268,12 +275,100 @@ class CapturePage extends AppElement {
   // and being thrown out of the log to restart the bout is worse than any
   // tidiness it buys.
   _onTimerState(running) {
+    // Resuming play answers the question [pending]/[card-pending] exist to
+    // ask — whatever changed during the halt has now been seen and acted
+    // on — so clear them before the running state takes over the same
+    // elements, rather than leaving a stale amber under the clock's own
+    // colour.
+    if (running) {
+      this._clearPending();
+      this._clearCrossFlash();
+    }
     const sr = this.shadowRoot;
     this._persistClock(running);
     sr.querySelector('main').toggleAttribute('data-running', running);
     for (const sel of ['#tap-a', '#tap-b', '#double-btn']) {
       sr.querySelector(sel).toggleAttribute('running', running);
     }
+  }
+
+  // Cross-fill: the moment one side scores, the OTHER half briefly takes
+  // on the scorer's own colour too (via touch-target's #flash layer), so
+  // the whole field reads as "a touch just landed" rather than only one
+  // half changing. Racks/chips/DOUBLE hide for the same stretch (see
+  // main[data-flashing] in capture-page.styles.js) — they're not part of
+  // what this moment needs to show. Ramps in and holds at full for as
+  // long as the referee's finger stays down; _endCrossFlash (fired once
+  // they lift — see touch-score-released) decides how it fades. Never
+  // called for a double: there's no single winner's colour to cross-fill
+  // with, and both names/scores already go amber via _markPending.
+  _beginCrossFlash(scorerSide) {
+    const otherSide = scorerSide === 'A' ? 'B' : 'A';
+    const otherEl = this.shadowRoot.querySelector(`#tap-${otherSide.toLowerCase()}`);
+    otherEl.style.removeProperty('--flash-fade');
+    otherEl.setAttribute('flash-color', scorerSide);
+    otherEl.setAttribute('flashing', '');
+    this.shadowRoot.querySelector('main').setAttribute('data-flashing', '');
+  }
+
+  // `heldMs` is how long the referee's finger stayed down after the score
+  // registered. PLANNED_MS is the flash's full hold+fade budget — if they
+  // let go before it's spent, the fade uses whatever remains of it, so
+  // the flash finishes around the same moment whether the release was
+  // quick or lingering. If they outlast the whole budget, the flash is
+  // already overdue the instant they lift, so it just cuts out fast
+  // rather than fading slowly on top of an already-stale cue.
+  _endCrossFlash(scorerSide, heldMs) {
+    const PLANNED_MS = 940; // the flash's tuned hold+fade length
+    const FAST_FADE_MS = 150;
+    const fadeMs = heldMs >= PLANNED_MS ? FAST_FADE_MS : Math.round(PLANNED_MS - heldMs);
+
+    const otherSide = scorerSide === 'A' ? 'B' : 'A';
+    const otherEl = this.shadowRoot.querySelector(`#tap-${otherSide.toLowerCase()}`);
+    otherEl.style.setProperty('--flash-fade', `${fadeMs}ms`);
+    otherEl.removeAttribute('flashing');
+
+    setTimeout(() => {
+      otherEl.removeAttribute('flash-color');
+      otherEl.style.removeProperty('--flash-fade');
+      this.shadowRoot.querySelector('main').removeAttribute('data-flashing');
+    }, fadeMs);
+  }
+
+  // Defensive: if the clock restarts while a flash is still mid-flight
+  // (the referee can always override), cut it immediately rather than
+  // leaving it to finish fading under the running state's own colours.
+  _clearCrossFlash() {
+    const sr = this.shadowRoot;
+    for (const side of ['a', 'b']) {
+      const el = sr.querySelector(`#tap-${side}`);
+      el.removeAttribute('flashing');
+      el.removeAttribute('flash-color');
+      el.style.removeProperty('--flash-fade');
+    }
+    sr.querySelector('main').removeAttribute('data-flashing');
+  }
+
+  // Marks `side`'s name/score amber until the clock restarts — set for any
+  // touch logged while halted, including a red card's point, which is why
+  // this lives separately from _beginCrossFlash rather than inside it.
+  _markPending(side) {
+    this.shadowRoot.querySelector(`#tap-${side.toLowerCase()}`).setAttribute('pending', '');
+  }
+
+  // Marks the card just issued to `side` amber, by type, until the clock
+  // restarts — every card kind, not just red, since any of them is a
+  // change the referee made during this halt.
+  _markCardPending(side, cardType) {
+    this.shadowRoot.querySelector(`#rack-${side.toLowerCase()}`).setAttribute('card-pending', cardType);
+  }
+
+  _clearPending() {
+    const sr = this.shadowRoot;
+    sr.querySelector('#tap-a').removeAttribute('pending');
+    sr.querySelector('#tap-b').removeAttribute('pending');
+    sr.querySelector('#rack-a').removeAttribute('card-pending');
+    sr.querySelector('#rack-b').removeAttribute('card-pending');
   }
 
   _cardsAttr(counts) {
@@ -287,6 +382,8 @@ class CapturePage extends AppElement {
   _onScore(side) {
     this._timer.halt();
     this._logTouch(side);
+    this._markPending(side);
+    this._beginCrossFlash(side);
   }
 
   // Where on the clock an act happened — the reading the referee saw, so
@@ -334,6 +431,10 @@ class CapturePage extends AppElement {
 
     await dispatch(TOUCH_SCORED, { ...shared, touchId: uuid(), scoredBy: 'A' }, at);
     await dispatch(TOUCH_SCORED, { ...shared, touchId: uuid(), scoredBy: 'B' }, at);
+    // No cross-fill flash: a double has no single winner's colour to fill
+    // the other half with, and both names/scores already go amber below.
+    this._markPending('A');
+    this._markPending('B');
   }
 
   _onTimerExpired({ isFinalPeriod }) {
@@ -597,6 +698,11 @@ class CapturePage extends AppElement {
     await dispatch(CARD_ISSUED, {
       boutId: this._boutId, against, cardType, cardId, ...this._clockStamp(),
     });
+    // Every card kind marks its rack amber until the clock restarts — see
+    // _markCardPending. Deliberately no cross-fill flash here: a card
+    // never triggers it, even a red awarding a point, so that colour
+    // stays reserved for a direct scoring gesture.
+    this._markCardPending(against, cardType);
 
     // A red card awards the opponent a point. Recording that as a real
     // touch:scored (flagged with how it was awarded) rather than a special
@@ -616,6 +722,7 @@ class CapturePage extends AppElement {
         awardedByCardId: cardId,
         ...this._clockStamp(),
       });
+      this._markPending(opponent);
     }
 
     toast(t('capture.toast.card', { card: cardInline(cardType), fencer: sideLabel(this._bout, against) }), 'info');

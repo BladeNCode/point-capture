@@ -63,11 +63,21 @@
            (like --color-on-accent): the scoring field stands in for the
            physical scoring apparatus, which doesn't change color because
            the phone switched to dark mode. Always deep enough for white
-           --color-field-ink to clear WCAG AA on top. */
-        --color-side-a-field:     #1F6A4C;
-        --color-side-a-field-end: #164A36;
-        --color-side-b-field:     #8A2C27;
-        --color-side-b-field-end: #611C19;
+           --color-field-ink to clear WCAG AA on top.
+           Luminance-matched: the original pair (green #1F6A4C vs red
+           #8A2C27) was picked per-side independently and green came out
+           ~50% brighter by relative luminance (0.111 vs 0.074) — invisible
+           when each side only ever shows its own permanent color, but
+           conspicuous once the cross-fill flash puts both colors in front
+           of you within the same second (see capture-page's
+           _beginCrossFlash). Both now sit at the mean of the two, ~0.092,
+           scaled in linear light (not sRGB) so hue and saturation hold —
+           only lightness moved. White ink still clears AA with room to
+           spare on both (7.4:1). */
+        --color-side-a-field:     #1C6145;
+        --color-side-a-field-end: #134331;
+        --color-side-b-field:     #99322C;
+        --color-side-b-field-end: #6C201D;
         /* Halted band: near-black. Deliberately darker than the running
            flood so the two states separate on value and saturation, not
            hue alone — the earlier steel blue failed because it was another
@@ -103,6 +113,15 @@
            only the larger text size has the headroom for. */
         --color-side-a-score-active: #63B391;  /* 3.4:1 on the flood */
         --color-side-b-score-active: #FFB3AD;  /* unchanged — reads right already */
+
+        /* "Something changed since the clock last stopped" — a point
+           scored, or a card given — stays amber on the name/score or the
+           card mark until the clock restarts, then clears. Deliberately
+           not the card-yellow (#E8B923) or --color-warning (#E8A020): both
+           sit at the same hue, and this needed to read as a distinct
+           signal rather than a second yellow card. Theme-invariant like
+           the field colors above, for the same reason. */
+        --color-score-pending: #FFB300;
       }
 
       [data-theme="dark"] {

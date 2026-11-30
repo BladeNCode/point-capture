@@ -41,7 +41,36 @@ export const captureStyles = `
            disappearing (removing it would be a layout change). */
         main[data-running] .field::after { background: rgba(255,255,255,0.07); }
         @media (prefers-reduced-motion: no-preference) {
-          .field::after { transition: background 300ms cubic-bezier(0.05, 0.7, 0.1, 1); }
+          .field::after { transition: background 300ms cubic-bezier(0.05, 0.7, 0.1, 1), opacity 150ms linear; }
+        }
+
+        /* While a score's cross-fill flash is up (see touch-target's
+           #flash and capture-page's _beginCrossFlash), these decorations
+           aren't part of what the moment needs to show — both fencers'
+           scores and the scorer's name already carry it, on the halves
+           themselves. Instant, not a fade: the background and text cuts
+           the flash drives are both instant (see touch-target), and a
+           150ms fade here used to lag visibly behind them once those
+           stopped easing — same reasoning as the rest of this flash's
+           entry. Reappearing isn't overridden here, so it still eases at
+           each element's own normal pace once the flash ends — nothing
+           else changes abruptly at that moment for it to lag behind. */
+        main[data-flashing] .chip,
+        main[data-flashing] .rack,
+        main[data-flashing] #double-btn,
+        main[data-flashing] .field::after {
+          opacity: 0;
+          transition: none;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          /* Reappear pace only — the rule above already overrides this to
+             instant while [data-flashing] is set. .rack and .field::after
+             already have their own opacity transitions elsewhere (the
+             running-state dim, and the background/opacity rule just
+             above); .chip and #double-btn had none until now, so without
+             this they'd reappear with the same snap they now disappear
+             with instead of a fade. */
+          .chip, #double-btn { transition: opacity 150ms linear; }
         }
         .chip {
           position: absolute;
