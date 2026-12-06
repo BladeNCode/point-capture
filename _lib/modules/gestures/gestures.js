@@ -1,6 +1,12 @@
 import { attachScrollClaim, dominantAxis } from '../../core/scroll-claim.js';
 
 const TAP_THRESHOLD = 18;
+// Only applies when neither onSwipe nor onHoldDragStart is implemented — there is
+// nothing to disambiguate against, so a hold-to-score surface shouldn't inherit the
+// tight tolerance TAP_THRESHOLD is sized for. 18px is well within hand tremor and grip
+// drift over a 500ms hold; without this, the long press silently cancels on movement
+// and neither onLongPress nor onTap fires on release.
+const LONG_PRESS_MOVE_THRESHOLD = 56;
 const LONG_PRESS_DELAY = 500;
 
 export const Gestures = (Base) => class extends Base {
@@ -140,7 +146,9 @@ export const Gestures = (Base) => class extends Base {
 
     const dx = e.clientX - g.startX;
     const dy = e.clientY - g.startY;
-    if (Math.sqrt(dx * dx + dy * dy) <= TAP_THRESHOLD) return;
+    const hasCompetingGesture = typeof this.onSwipe === 'function' || typeof this.onHoldDragStart === 'function';
+    const moveThreshold = hasCompetingGesture ? TAP_THRESHOLD : LONG_PRESS_MOVE_THRESHOLD;
+    if (Math.sqrt(dx * dx + dy * dy) <= moveThreshold) return;
 
     clearTimeout(this._longPressTimer);
 
@@ -367,7 +375,8 @@ Gestures.attach = (element, handlers) => {
       return;
     }
     if (g.phase !== 'tracking') return;
-    if (Math.sqrt(dx * dx + dy * dy) > TAP_THRESHOLD) {
+    const moveThreshold = (hasSwipe || handlers.onHoldDragStart) ? TAP_THRESHOLD : LONG_PRESS_MOVE_THRESHOLD;
+    if (Math.sqrt(dx * dx + dy * dy) > moveThreshold) {
       clearTimeout(longPressTimer);
       const isVertical = Math.abs(dy) >= Math.abs(dx);
       if (hasSwipe) {

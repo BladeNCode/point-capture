@@ -104,61 +104,61 @@ describe('base path', () => {
   });
 
   it('normalises a base path without a trailing slash', () => {
-    setBasePath('/point-capture');
-    history.pushState(null, '', '/point-capture/bout/1');
+    setBasePath('/point-assaut');
+    history.pushState(null, '', '/point-assaut/bout/1');
     expect(currentPath()).toBe('/bout/1');
   });
 
   it('strips a trailing-slash base path the same way', () => {
-    setBasePath('/point-capture/');
-    history.pushState(null, '', '/point-capture/bout/1');
+    setBasePath('/point-assaut/');
+    history.pushState(null, '', '/point-assaut/bout/1');
     expect(currentPath()).toBe('/bout/1');
   });
 
   it('maps the bare prefixed root (with trailing slash) to /', () => {
-    setBasePath('/point-capture');
-    history.pushState(null, '', '/point-capture/');
+    setBasePath('/point-assaut');
+    history.pushState(null, '', '/point-assaut/');
     expect(currentPath()).toBe('/');
   });
 
   it('maps the bare prefixed root (without trailing slash) to /', () => {
-    setBasePath('/point-capture');
-    history.pushState(null, '', '/point-capture');
+    setBasePath('/point-assaut');
+    history.pushState(null, '', '/point-assaut');
     expect(currentPath()).toBe('/');
   });
 
   it('strips a deep path correctly', () => {
-    setBasePath('/point-capture');
-    history.pushState(null, '', '/point-capture/bout/abc/capture');
+    setBasePath('/point-assaut');
+    history.pushState(null, '', '/point-assaut/bout/abc/capture');
     expect(currentPath()).toBe('/bout/abc/capture');
   });
 
   it('leaves an unrelated path alone rather than mangling it', () => {
-    setBasePath('/point-capture');
+    setBasePath('/point-assaut');
     history.pushState(null, '', '/other/path');
     expect(currentPath()).toBe('/other/path');
   });
 
   it('does not treat a path that merely shares a prefix string as matching', () => {
-    setBasePath('/point-capture');
-    history.pushState(null, '', '/point-capture-other/bout/1');
-    expect(currentPath()).toBe('/point-capture-other/bout/1');
+    setBasePath('/point-assaut');
+    history.pushState(null, '', '/point-assaut-other/bout/1');
+    expect(currentPath()).toBe('/point-assaut-other/bout/1');
   });
 
   it('navigate() prepends the base path to the pushed URL', () => {
-    setBasePath('/point-capture');
+    setBasePath('/point-assaut');
     navigate('/bout/1');
-    expect(location.pathname).toBe('/point-capture/bout/1');
+    expect(location.pathname).toBe('/point-assaut/bout/1');
   });
 
   it('navigate() then currentPath() round-trips to the prefix-free path', () => {
-    setBasePath('/point-capture');
+    setBasePath('/point-assaut');
     navigate('/bout/2/capture');
     expect(currentPath()).toBe('/bout/2/capture');
   });
 
   it('navigate() still dispatches the prefix-free path in the event detail', () => {
-    setBasePath('/point-capture');
+    setBasePath('/point-assaut');
     let detail;
     window.addEventListener('navigate', e => { detail = e.detail; }, { once: true });
     navigate('/bout/3');

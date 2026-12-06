@@ -182,8 +182,13 @@ describe('Gestures — tap', () => {
     expect(tapSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('does not fire when movement exceeds 18px', () => {
+  it('tolerates movement past 18px when nothing competes for the gesture', () => {
     pdown(el, 0, 0); pmove(el, 20, 0); pup(el, 20, 0);
+    expect(tapSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire when movement exceeds the no-competing-gesture threshold', () => {
+    pdown(el, 0, 0); pmove(el, 60, 0); pup(el, 60, 0);
     expect(tapSpy).not.toHaveBeenCalled();
   });
 
@@ -251,9 +256,16 @@ describe('Gestures — long press', () => {
     expect(longPressSpy).not.toHaveBeenCalled();
   });
 
-  it('does not fire when movement exceeds 18px before timer', () => {
+  it('tolerates movement past 18px when nothing competes for the gesture', () => {
     pdown(el, 0, 0);
     pmove(el, 20, 0);
+    vi.advanceTimersByTime(500);
+    expect(longPressSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire when movement exceeds the no-competing-gesture threshold', () => {
+    pdown(el, 0, 0);
+    pmove(el, 60, 0);
     vi.advanceTimersByTime(500);
     expect(longPressSpy).not.toHaveBeenCalled();
   });
@@ -750,11 +762,19 @@ describe('Gestures.attach — tap and long press parity with the mixin', () => {
     expect(tapSpy.mock.calls[0][0].dx).toBe(2);
   });
 
-  it('does not fire onTap when movement exceeds the threshold', () => {
+  it('tolerates movement past 18px when nothing competes for the gesture', () => {
     Gestures.attach(child, { onTap: tapSpy });
     child.dispatchEvent(new PointerEvent('pointerdown', { clientX: 0, clientY: 0, button: 0, bubbles: true }));
     child.dispatchEvent(new PointerEvent('pointermove', { clientX: 40, clientY: 0, bubbles: true }));
     child.dispatchEvent(new PointerEvent('pointerup', { clientX: 40, clientY: 0, bubbles: true }));
+    expect(tapSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire onTap when movement exceeds the no-competing-gesture threshold', () => {
+    Gestures.attach(child, { onTap: tapSpy });
+    child.dispatchEvent(new PointerEvent('pointerdown', { clientX: 0, clientY: 0, button: 0, bubbles: true }));
+    child.dispatchEvent(new PointerEvent('pointermove', { clientX: 60, clientY: 0, bubbles: true }));
+    child.dispatchEvent(new PointerEvent('pointerup', { clientX: 60, clientY: 0, bubbles: true }));
     expect(tapSpy).not.toHaveBeenCalled();
   });
 
@@ -794,10 +814,18 @@ describe('Gestures.attach — tap and long press parity with the mixin', () => {
     expect(tapSpy).not.toHaveBeenCalled();
   });
 
-  it('cancels a pending long press on movement', () => {
+  it('tolerates movement past 18px when nothing competes for the gesture', () => {
     Gestures.attach(child, { onLongPress: longPressSpy });
     child.dispatchEvent(new PointerEvent('pointerdown', { clientX: 0, clientY: 0, button: 0, bubbles: true }));
     child.dispatchEvent(new PointerEvent('pointermove', { clientX: 30, clientY: 0, bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(longPressSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a pending long press past the no-competing-gesture threshold', () => {
+    Gestures.attach(child, { onLongPress: longPressSpy });
+    child.dispatchEvent(new PointerEvent('pointerdown', { clientX: 0, clientY: 0, button: 0, bubbles: true }));
+    child.dispatchEvent(new PointerEvent('pointermove', { clientX: 60, clientY: 0, bubbles: true }));
     vi.advanceTimersByTime(500);
     expect(longPressSpy).not.toHaveBeenCalled();
   });

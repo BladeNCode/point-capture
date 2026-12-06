@@ -1,5 +1,5 @@
 {
-  "version": "1.7.3",
+  "version": "1.7.4",
   "files": {
     "_lib/core/app-element.js": "e52b619d63a56c23dbd29e67951795487871b4acc75d9bbce64bbb006d257dba",
     "_lib/core/app-element.test.js": "7bfaf1130b09a4c9a1b27773f5ba766b0ef0599b924740daca98e934d6d05419",
@@ -40,8 +40,8 @@
     "_lib/core/theme/theme.test.js": "0ac844ff093b6dfd05f09acef99251b67dc6516d4384bb28bbf8aa4d98f2846d",
     "_lib/modules/app-header/app-header.js": "1477fcf42a38d7dacd4650641a72078e63b8f64b81c38373367c7782a8e5f85a",
     "_lib/modules/app-header/app-header.test.js": "447614976f79bf512a0a0b7af36fdcd30367454140299953d13467af65437192",
-    "_lib/modules/gestures/gestures.js": "1b2614e927cfeda2b0c7e3951ed6a292da2383b27e25035e21b794ae92f15a16",
-    "_lib/modules/gestures/gestures.test.js": "51affe9dc886af5999406425cd7f310dc9532455d1baed772c45b6b43ed30a9e",
+    "_lib/modules/gestures/gestures.js": "af3fbb7e59566f895dc70196dcc2825df066a09d9e617b219483e264b05d473d",
+    "_lib/modules/gestures/gestures.test.js": "1fcae234d422e859daa80a713b8e8a5d8061d5322cddd5faafab40218195d63b",
     "_lib/modules/modal-dialog/modal-dialog.js": "aed3b4f3e046892bfdf49a25f1afa9d20fb543bcc551f0866fe3d3bfbcbbc3a4",
     "_lib/modules/modal-dialog/modal-dialog.test.js": "090e37fb73312c29acc9da4a5e7c9eb7828cea31825d7c689c8896a4da53ec5a",
     "_lib/modules/sync/.gitkeep": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
