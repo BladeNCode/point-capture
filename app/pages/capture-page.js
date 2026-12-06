@@ -352,8 +352,16 @@ class CapturePage extends AppElement {
   // Marks `side`'s name/score amber until the clock restarts — set for any
   // touch logged while halted, including a red card's point, which is why
   // this lives separately from _beginCrossFlash rather than inside it.
-  _markPending(side) {
-    this.shadowRoot.querySelector(`#tap-${side.toLowerCase()}`).setAttribute('pending', '');
+  // `source` ('touch' or 'card') drives the pending dot's colour — amber
+  // for an ordinary touch, red for a point that came from a card — so a
+  // referee can tell at a glance *why* this side is pending, not just
+  // that it is. Each call overwrites the previous source: if a card's
+  // point and then an ordinary touch both land on the same side before
+  // the clock restarts, the dot ends on whichever happened most recently.
+  _markPending(side, source = 'touch') {
+    const el = this.shadowRoot.querySelector(`#tap-${side.toLowerCase()}`);
+    el.setAttribute('pending', '');
+    el.setAttribute('pending-source', source);
   }
 
   // Marks the card just issued to `side` amber, by type, until the clock
@@ -365,10 +373,12 @@ class CapturePage extends AppElement {
 
   _clearPending() {
     const sr = this.shadowRoot;
-    sr.querySelector('#tap-a').removeAttribute('pending');
-    sr.querySelector('#tap-b').removeAttribute('pending');
-    sr.querySelector('#rack-a').removeAttribute('card-pending');
-    sr.querySelector('#rack-b').removeAttribute('card-pending');
+    for (const side of ['a', 'b']) {
+      const el = sr.querySelector(`#tap-${side}`);
+      el.removeAttribute('pending');
+      el.removeAttribute('pending-source');
+      sr.querySelector(`#rack-${side}`).removeAttribute('card-pending');
+    }
   }
 
   _cardsAttr(counts) {
@@ -722,7 +732,7 @@ class CapturePage extends AppElement {
         awardedByCardId: cardId,
         ...this._clockStamp(),
       });
-      this._markPending(opponent);
+      this._markPending(opponent, 'card');
     }
 
     toast(t('capture.toast.card', { card: cardInline(cardType), fencer: sideLabel(this._bout, against) }), 'info');

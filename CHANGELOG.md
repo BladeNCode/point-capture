@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+Versions follow [Semantic Versioning](https://semver.org/).
+
+---
+
+## [0.3.0] — 2026-12-06
+
+### Added
+- Scoring a touch now floods the field with the scorer's colour for an instant, and the scorer's name and score stay amber until the clock restarts — so a referee can tell at a glance, even mid-halt, whether a point has already been logged.
+- A small dot beside the score gives that same "something's pending" signal a shape cue as well as a colour one — amber for an ordinary touch, red if the last point came from a card — so the signal doesn't rely on colour alone.
+- A card that was just issued gets an amber ring around its mark in the rack, visible against a yellow, red, or black card alike.
+
+### Changed
+- Hold-to-score now tolerates ordinary hand tremor during the 500ms hold instead of silently cancelling on a few pixels of movement (brings in a fix to Socle's gesture library, upgraded to 1.7.4).
+- The two fencers' resting field colours are now matched for perceived brightness — green no longer reads visibly lighter than red at rest.
+- The score's digits now share the match clock's tightened letter-spacing, so the two read as the same typeface rather than looking like different fonts.
+
+### Fixed
+- The pending dot beside the score no longer shifts the name/score position when it appears or disappears.
+- The amber ring marking a just-issued card is now visible against a yellow card — previously it was nearly indistinguishable from the card's own yellow fill.
+
+## [0.2.0] — 2026-11-25
+
+### Changed
+- Shared fencing modules (`app/shared`) renamed away from internal "trifecta" naming ahead of public release.
+- README rewritten with an accurate project overview and a working repo link.
+
+### Added
+- End-to-end test coverage for offline behaviour and data-persistence claims (a bout scored offline survives a reload, the event log replays correctly, cards and touches persist across sessions).
+
+## [0.1.0] — 2026-11-25
+
+### Added
+- Initial referee bout-capture release: start a bout (weapon and format), run the clock, score touches (including épée doubles), issue and revoke cards, correct the record from the bout log, end the bout.
