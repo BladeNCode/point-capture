@@ -65,7 +65,7 @@ test.describe('Data persistence', () => {
     await page.goto('/');
     await waitForHome(page);
 
-    const bouts = await page.evaluate(`${HOME}.querySelectorAll('li.row[data-id]').length`);
+    const bouts = await page.evaluate(`${HOME}.querySelectorAll('swipe-row[data-id]').length`);
     expect(bouts).toBeGreaterThan(0);
   });
 
