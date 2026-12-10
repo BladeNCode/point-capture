@@ -1,12 +1,13 @@
 import { AppElement } from '../../_lib/core/app-element.js';
 import { t } from '../../_lib/core/strings.js';
-import { Gestures } from '../../_lib/modules/gestures/gestures.js';
-import { toast } from '../../_lib/modules/toast/toast.js';
+import '../../_lib/modules/ui/swipe-row.js';
+import '../../_lib/modules/ui/segmented-control.js';
+import { withUndo } from '../../_lib/modules/toast/undo.js';
 import { dispatch } from '../../_lib/core/store/store.js';
 import { navigate } from '../../_lib/core/router/router.js';
 import { DEFAULT_PRESET_ID, FORMAT_PRESETS, DEFAULT_FORMAT_PRESET_ID, getFormatPreset, DEFAULT_PERIOD_SECONDS } from '../store/presets.js';
 import { uuid } from '../store/uuid.js';
-import { BOUT_CREATED, BOUT_DELETED } from '../shared/vocabulary/events.js';
+import { BOUT_CREATED, BOUT_DELETED, BOUT_RESTORED } from '../shared/vocabulary/events.js';
 
 // Participant labels can arrive via an imported bout file from another
 // device (UC4) — untrusted text. Escape before any innerHTML interpolation.
@@ -72,29 +73,27 @@ class HomePage extends AppElement {
           padding-block: var(--space-6);
         }
         ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-        .row {
-          background: var(--color-surface);
-          border-radius: var(--radius-lg);
-          padding: var(--space-3) var(--space-4);
-          display: flex;
-          flex-direction: column;
-          gap: var(--space-1);
-          box-shadow: var(--shadow-card);
-          cursor: pointer;
-          touch-action: pan-y;
-        }
-        .row .top { display: flex; justify-content: space-between; align-items: baseline; }
-        .row .names { font-weight: var(--font-weight-bold); font-size: var(--font-size-body); }
-        .row .score { font-size: var(--font-size-subheading); font-weight: var(--font-weight-bold); }
-        .row .score .side-a { color: var(--color-side-a); }
-        .row .score .side-b { color: var(--color-side-b); }
-        .row .score .dash { color: var(--color-text-muted); font-weight: var(--font-weight-medium); }
-        .row .meta { color: var(--color-text-secondary); font-size: var(--font-size-caption); display: flex; gap: var(--space-2); align-items: baseline; }
-        .row .completed { color: var(--color-text-muted); font-size: var(--font-size-micro); margin-inline-start: auto; }
+        /* Keeps swipe-row itself as the flex item ul's gap applies between —
+           li contributes no box of its own. */
+        li { display: contents; }
+        /* The card chrome (surface, radius, shadow, padding) is swipe-row's
+           own — this only lays out what's slotted inside it. */
+        .summary { display: flex; flex-direction: column; gap: var(--space-1); }
+        .top { display: flex; justify-content: space-between; align-items: baseline; }
+        .names { font-weight: var(--font-weight-bold); font-size: var(--font-size-body); }
+        .score { font-size: var(--font-size-subheading); font-weight: var(--font-weight-bold); }
+        .score .side-a { color: var(--color-side-a); }
+        .score .side-b { color: var(--color-side-b); }
+        .score .dash { color: var(--color-text-muted); font-weight: var(--font-weight-medium); }
+        .meta { color: var(--color-text-secondary); font-size: var(--font-size-caption); display: flex; gap: var(--space-2); align-items: baseline; }
+        .completed { color: var(--color-text-muted); font-size: var(--font-size-micro); margin-inline-start: auto; }
+        swipe-row { cursor: pointer; }
+        swipe-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
         /* A finished bout isn't openable yet — there's no completed-bout
            view, and dropping back into capture would invite editing a
-           result that reads as settled. */
-        .row.done { cursor: default; }
+           result that reads as settled. cursor is inherited into swipe-row's
+           shadow content, since nothing in there sets its own. */
+        swipe-row.done { cursor: default; }
         .status-badge {
           display: inline-block;
           padding-inline: var(--space-2);
@@ -127,18 +126,12 @@ class HomePage extends AppElement {
           min-block-size: var(--touch-target);
           cursor: pointer;
         }
-        fieldset { border: none; border-radius: var(--radius-full); padding: var(--space-1); background: var(--color-accent-subtle); display: flex; gap: var(--space-1); margin: 0 0 var(--space-3) 0; }
+        /* segmented-control owns its own track/segment chrome now — this
+           is just an accessible, visually invisible grouping wrapper. */
+        fieldset { border: none; padding: 0; margin: 0 0 var(--space-3) 0; }
         legend {
           position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0, 0, 0, 0);
         }
-        .radio-label {
-          flex: 1; block-size: var(--touch-target); border-radius: var(--radius-full);
-          font-size: var(--font-size-caption); font-weight: var(--font-weight-medium);
-          color: var(--color-text-secondary); cursor: pointer;
-          display: flex; align-items: center; justify-content: center;
-        }
-        .radio-label input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; pointer-events: none; }
-        .radio-label:has(input:checked) { background: var(--color-surface); color: var(--color-text-primary); font-weight: var(--font-weight-bold); box-shadow: var(--shadow-card); }
         .preset-list { display: flex; flex-direction: column; gap: var(--space-2); margin-block-end: var(--space-3); }
         .preset-list button {
           text-align: start; padding: var(--space-3); border-radius: var(--radius-md);
@@ -163,9 +156,7 @@ class HomePage extends AppElement {
       <modal-dialog id="new-bout-modal" aria-label="${escapeHtml(t('new-bout.title'))}">
         <fieldset id="weapon-field">
           <legend>${escapeHtml(t('new-bout.weapon'))}</legend>
-          <label class="radio-label"><input type="radio" name="weapon" value="foil" checked>${escapeHtml(t('weapon.foil'))}</label>
-          <label class="radio-label"><input type="radio" name="weapon" value="epee">${escapeHtml(t('weapon.epee'))}</label>
-          <label class="radio-label"><input type="radio" name="weapon" value="sabre">${escapeHtml(t('weapon.sabre'))}</label>
+          <segmented-control id="weapon-control" value="foil"></segmented-control>
         </fieldset>
         <div class="preset-list" id="format-preset-list" role="group" aria-label="${escapeHtml(t('new-bout.format'))}"></div>
         <div id="custom-format-fields" hidden>
@@ -185,12 +176,6 @@ class HomePage extends AppElement {
         <button slot="footer" class="secondary" id="cancel-new-bout-btn">${escapeHtml(t('new-bout.cancel'))}</button>
         <button slot="footer" class="primary" id="start-btn">${escapeHtml(t('new-bout.start'))}</button>
       </modal-dialog>
-
-      <modal-dialog id="delete-confirm-modal" aria-label="${escapeHtml(t('delete-bout.title'))}">
-        <p>${escapeHtml(t('delete-bout.prompt'))}</p>
-        <button slot="footer" class="secondary" id="cancel-delete-btn">${escapeHtml(t('delete-bout.cancel'))}</button>
-        <button slot="footer" class="primary" id="confirm-delete-btn">${escapeHtml(t('delete-bout.confirm'))}</button>
-      </modal-dialog>
     `;
   }
 
@@ -201,10 +186,14 @@ class HomePage extends AppElement {
     // the event so the richer presets can return without a migration.
     this._selectedPreset = DEFAULT_PRESET_ID;
     this._selectedFormatPreset = DEFAULT_FORMAT_PRESET_ID;
-    this._pendingDeleteId = null;
-    this._gestureCleanups = [];
 
     this._renderFormatPresetChips();
+
+    sr.querySelector('#weapon-control').options = [
+      { value: 'foil', label: t('weapon.foil') },
+      { value: 'epee', label: t('weapon.epee') },
+      { value: 'sabre', label: t('weapon.sabre') },
+    ];
 
     this.watch('bouts', bouts => this._renderBouts(bouts ?? {}));
 
@@ -212,20 +201,6 @@ class HomePage extends AppElement {
     this.listen(sr.querySelector('#cancel-new-bout-btn'), 'click', () => sr.querySelector('#new-bout-modal').close());
 
     this.listen(sr.querySelector('#start-btn'), 'click', () => this._startBout());
-
-    this.listen(sr.querySelector('#cancel-delete-btn'), 'click', () => sr.querySelector('#delete-confirm-modal').close());
-    this.listen(sr.querySelector('#confirm-delete-btn'), 'click', () => {
-      if (this._pendingDeleteId) {
-        dispatch(BOUT_DELETED, { targetId: this._pendingDeleteId, reason: 'user deleted from Home' });
-        toast(t('home.deleted'), 'info');
-      }
-      sr.querySelector('#delete-confirm-modal').close();
-    });
-  }
-
-  unsubscribe() {
-    this._gestureCleanups.forEach(cleanup => cleanup());
-    this._gestureCleanups = [];
   }
 
   _renderFormatPresetChips() {
@@ -253,7 +228,7 @@ class HomePage extends AppElement {
 
   _startBout() {
     const sr = this.shadowRoot;
-    const weapon = sr.querySelector('[name="weapon"]:checked').value;
+    const weapon = sr.querySelector('#weapon-control').value;
     const boutId = uuid();
 
     dispatch(BOUT_CREATED, {
@@ -269,49 +244,43 @@ class HomePage extends AppElement {
   }
 
   _renderBouts(bouts) {
-    // Simplification for Phase 1: swipe directly opens the delete-confirm
-    // modal, skipping a visually-revealed intermediate action button — same
-    // compensating-event outcome, one less UI mechanic to build right now.
-    this._gestureCleanups.forEach(cleanup => cleanup());
-    this._gestureCleanups = [];
-
     const list = this.shadowRoot.querySelector('#bout-list');
     const emptyMsg = this.shadowRoot.querySelector('#empty-msg');
     const visible = Object.values(bouts).filter(b => !b.deleted).sort((a, b) => b.createdAt - a.createdAt);
 
     emptyMsg.hidden = visible.length > 0;
     list.innerHTML = visible.map(bout => `
-      <li class="row ${bout.status === 'complete' ? 'done' : ''}" data-id="${escapeHtml(bout.id)}" data-status="${escapeHtml(bout.status)}" tabindex="0">
-        <div class="top">
-          <span class="names">${boutLabel(bout)}</span>
-          <span class="score"><span class="side-a">${Number(bout.scoreAfter?.A ?? 0)}</span><span class="dash">–</span><span class="side-b">${Number(bout.scoreAfter?.B ?? 0)}</span></span>
-        </div>
-        <div class="meta">
-          <span>${escapeHtml(t(`weapon.${bout.weapon}`))}</span>
-          <span class="status-badge">${escapeHtml(t(`status.${bout.status}`))}</span>
-          <span class="completed">${bout.status === 'complete' ? escapeHtml(t('home.ended', { when: stamp(bout.completedAt ?? bout.lastActivityAt) })) : ''}</span>
-        </div>
+      <li>
+        <swipe-row class="${bout.status === 'complete' ? 'done' : ''}" data-id="${escapeHtml(bout.id)}" data-status="${escapeHtml(bout.status)}" tabindex="0">
+          <button slot="action" aria-label="${escapeHtml(t('home.delete-bout'))}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
+              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>
+            </svg>
+          </button>
+          <div class="summary">
+            <div class="top">
+              <span class="names">${boutLabel(bout)}</span>
+              <span class="score"><span class="side-a">${Number(bout.scoreAfter?.A ?? 0)}</span><span class="dash">–</span><span class="side-b">${Number(bout.scoreAfter?.B ?? 0)}</span></span>
+            </div>
+            <div class="meta">
+              <span>${escapeHtml(t(`weapon.${bout.weapon}`))}</span>
+              <span class="status-badge">${escapeHtml(t(`status.${bout.status}`))}</span>
+              <span class="completed">${bout.status === 'complete' ? escapeHtml(t('home.ended', { when: stamp(bout.completedAt ?? bout.lastActivityAt) })) : ''}</span>
+            </div>
+          </div>
+        </swipe-row>
       </li>
     `).join('');
 
-    [...list.querySelectorAll('.row')].forEach(row => {
+    [...list.querySelectorAll('swipe-row')].forEach(row => {
       const id = row.dataset.id;
-      // A plain click listener, still — and now by choice rather than by
-      // necessity.
-      //
-      // History, because the comment here used to say something that is no
-      // longer true: Gestures.attach() once implemented swipe and hold-drag
-      // only, while accepting an onTap handler and silently never calling it.
-      // That is why tapping a row did nothing for weeks. Socle 1.6.0 gave
-      // attach() the mixin's full gesture set, so attach({ onTap }) would
-      // work here now.
-      //
-      // Keeping click anyway: opening a bout is this screen's primary action,
-      // a click listener is the simplest thing that can possibly work, and
-      // attach() is already on this row for the swipe-to-delete — so the tap
-      // path would be the only reason to route a second concern through it.
-      // attach() suppresses the synthetic click after a swipe, so the two do
-      // not collide.
+
+      // A real click, not a gesture-library tap: swipe-row's own pointer
+      // handling only acts on the reveal/the action slot, so a plain tap on
+      // the summary content still bubbles a native click out here — same as
+      // it bubbled out of the old Gestures.attach() row. Swiping or
+      // long-pressing does not reach this listener, suppressed at the same
+      // layer both old and new gesture handling share.
       this.listen(row, 'click', () => {
         // Unfinished bouts reopen exactly where they were left — score,
         // cards and clock all restore. Finished ones do nothing for now.
@@ -325,15 +294,21 @@ class HomePage extends AppElement {
         navigate(`/bout/${id}/capture`);
       });
 
-      const cleanup = Gestures.attach(row, {
-        onSwipe: e => {
-          if (e.direction === 'left') {
-            this._pendingDeleteId = id;
-            this.shadowRoot.querySelector('#delete-confirm-modal').show();
-          }
-        },
+      this.listen(row.querySelector('[slot="action"]'), 'click', async e => {
+        // Stop here, not at the row's own click listener above — swipe-row
+        // never dispatches a click from this slot itself (it is light DOM,
+        // the host's own content), so without this the tap that deletes the
+        // bout would also bubble into the navigate-on-click listener.
+        e.stopPropagation();
+        await row.collapse();
+        withUndo({
+          getSnapshot: () => null,
+          apply: () => dispatch(BOUT_DELETED, { targetId: id, reason: 'user deleted from Home' }),
+          restore: () => dispatch(BOUT_RESTORED, { targetId: id, reason: 'undo from Home' }),
+          message: t('home.deleted'),
+          undoLabel: t('home.undo'),
+        });
       });
-      this._gestureCleanups.push(cleanup);
     });
   }
 }

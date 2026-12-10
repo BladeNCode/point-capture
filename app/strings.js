@@ -130,11 +130,9 @@ defineStrings({
   'capture.toast.card':         '{card} card — {fencer}',
   'capture.toast.card-revoked': '{card} card withdrawn — {fencer}',
 
-  // ── Delete confirmation ──────────────────────────────────────────────────
-  'delete-bout.title':   'Delete bout',
-  'delete-bout.prompt':  'Delete this bout? It stays in the log for audit, but disappears from your list.',
-  'delete-bout.cancel':  'Cancel',
-  'delete-bout.confirm': 'Delete',
+  // ── Home list row actions ─────────────────────────────────────────────────
+  'home.delete-bout': 'Delete bout',
+  'home.undo':        'Undo',
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { reducer } from '../../app/store/reducer.js';
 import '../../_lib/core/app-element.js';
 import '../../_lib/modules/app-header/app-header.js';
 import '../../_lib/modules/modal-dialog/modal-dialog.js';
+import { _resetToast } from '../../_lib/modules/toast/toast.js';
 import '../../app/pages/home-page.js';
 
 HTMLElement.prototype.setPointerCapture = () => {};
@@ -12,10 +13,6 @@ HTMLElement.prototype.releasePointerCapture = () => {};
 
 let dbSeq = 0;
 function freshName() { return `test-home-page-${dbSeq++}`; }
-
-const pdown = (el, x = 0, y = 0) => el.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, bubbles: true }));
-const pmove = (el, x, y) => el.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }));
-const pup = (el, x = 0, y = 0) => el.dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y, bubbles: true }));
 
 // fake-indexeddb resolves dispatch()'s underlying put() on a real task, not
 // just a microtask — needed after any interaction whose handler calls
@@ -42,6 +39,11 @@ describe('home-page', () => {
   afterEach(() => {
     el.remove();
     document.body.innerHTML = '';
+    // toast.js keeps its container as module-level state, which survives the
+    // innerHTML wipe above as a reference to a now-detached node — without
+    // this, only the first test in the file that ever shows a toast gets one
+    // that's actually reachable in the live document.
+    _resetToast();
   });
 
   it('shows the empty-state message with no bouts', () => {
@@ -59,11 +61,11 @@ describe('home-page', () => {
   it('lists a created bout with its weapon and status', async () => {
     const sr = el.shadowRoot;
     sr.querySelector('#new-bout-btn').click();
-    sr.querySelector('[name="weapon"][value="epee"]').click();
+    sr.querySelector('#weapon-control').shadowRoot.querySelector('input[value="epee"]').click();
     sr.querySelector('#start-btn').click();
 
     await settled(() => {
-      const row = sr.querySelector('.row');
+      const row = sr.querySelector('swipe-row');
       expect(row).toBeTruthy();
       // The row shows the DISPLAY form, not the stored enum. It used to render
       // "epee" and "in-progress" straight from the event, which is data
@@ -82,29 +84,56 @@ describe('home-page', () => {
     });
 
     await settled(() => {
-      const row = el.shadowRoot.querySelector('.row');
+      const row = el.shadowRoot.querySelector('swipe-row');
       expect(row.querySelector('img')).toBeNull();
       expect(row.textContent).toContain('<img src=x onerror=alert(1)>');
     });
   });
 
-  it('swiping a row left opens the delete-confirm modal, and confirming soft-deletes it', async () => {
-    await dispatch('bout:created', { boutId: 'b1', weapon: 'foil', participants: {} });
+  // The swipe-to-reveal gesture itself is swipe-row's own tested behaviour
+  // (modules/ui/swipe-row.test.js in the library) — these exercise what this
+  // app does with it: the action button it slots in, and the undo/restore
+  // wiring around withUndo(), neither of which swipe-row knows about.
+  describe('deleting a bout from the list', () => {
+    it('tapping the delete action soft-deletes the bout and removes its row', async () => {
+      await dispatch('bout:created', { boutId: 'b1', weapon: 'foil', participants: {} });
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b1"]')).toBeTruthy());
 
-    await settled(() => expect(el.shadowRoot.querySelector('.row[data-id="b1"]')).toBeTruthy());
-    const row = el.shadowRoot.querySelector('.row[data-id="b1"]');
-    pdown(row, 100, 0); pmove(row, 50, 2); pup(row, 50, 2);
+      el.shadowRoot.querySelector('swipe-row[data-id="b1"]').querySelector('[slot="action"]').click();
 
-    const modal = el.shadowRoot.querySelector('#delete-confirm-modal');
-    expect(modal.hasAttribute('open') || modal.shadowRoot.querySelector('dialog').open).toBeTruthy();
+      await settled(() => expect(getState().bouts.b1.deleted).toBe(true));
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b1"]')).toBeNull());
+    });
 
-    el.shadowRoot.querySelector('#confirm-delete-btn').click();
-    await settled(() => expect(getState().bouts.b1.deleted).toBe(true));
+    it('does not bubble into the row\'s own open-bout click handler', async () => {
+      await dispatch('bout:created', { boutId: 'b1b', weapon: 'foil', participants: {} });
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b1b"]')).toBeTruthy());
+      history.replaceState({}, '', '/');
+
+      el.shadowRoot.querySelector('swipe-row[data-id="b1b"]').querySelector('[slot="action"]').click();
+      await settled(() => expect(getState().bouts.b1b.deleted).toBe(true));
+
+      expect(location.pathname).toBe('/');
+    });
+
+    it('Undo on the resulting toast restores the bout', async () => {
+      await dispatch('bout:created', { boutId: 'b2', weapon: 'foil', participants: {} });
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b2"]')).toBeTruthy());
+
+      el.shadowRoot.querySelector('swipe-row[data-id="b2"]').querySelector('[slot="action"]').click();
+      await settled(() => expect(getState().bouts.b2.deleted).toBe(true));
+
+      await settled(() => expect(document.querySelector('.socle-toast-btn')).toBeTruthy());
+      document.querySelector('.socle-toast-btn').click();
+
+      await settled(() => expect(getState().bouts.b2.deleted).toBe(false));
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b2"]')).toBeTruthy());
+    });
   });
 
   describe('identifying a bout in the list', () => {
     const at = (y, mo, d, h, mi) => new Date(y, mo, d, h, mi).getTime();
-    const row = () => el.shadowRoot.querySelector('.row');
+    const row = () => el.shadowRoot.querySelector('swipe-row');
 
     it('titles an unnamed bout by when it started', async () => {
       await dispatch('bout:created', { boutId: 'n1', weapon: 'foil', participants: {} }, at(2026, 9, 27, 14, 32));
@@ -149,16 +178,17 @@ describe('home-page', () => {
   });
 
   describe('opening a bout', () => {
-    // A real click, because opening a row is a click listener. Socle 1.6.0
-    // gave Gestures.attach() tap support, so that is now a choice rather than
-    // a workaround — see the note in home-page.js.
+    // A real click, because opening a row is a click listener — swipe-row's
+    // own pointer handling only acts on the reveal/the action slot, so a
+    // plain tap on the summary content still bubbles a native click out to
+    // this listener. See the note in home-page.js.
     const tapRow = async r => { r.click(); await flush(); };
 
     it('reopens an unfinished bout', async () => {
       await dispatch('bout:created', { boutId: 'o1', weapon: 'foil', participants: {} });
       await flush();
 
-      await tapRow(el.shadowRoot.querySelector('.row'));
+      await tapRow(el.shadowRoot.querySelector('swipe-row'));
 
       await settled(() => expect(location.pathname).toBe('/bout/o1/capture'));
     });
@@ -169,7 +199,7 @@ describe('home-page', () => {
       await flush();
       history.replaceState({}, '', '/');
 
-      await tapRow(el.shadowRoot.querySelector('.row'));
+      await tapRow(el.shadowRoot.querySelector('swipe-row'));
 
       expect(location.pathname).toBe('/');
     });
@@ -184,29 +214,29 @@ describe('home-page', () => {
 
       it('opens a bout on Enter', async () => {
         await dispatch('bout:created', { boutId: 'k1', weapon: 'foil', participants: {} });
-        await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
 
-        await press(el.shadowRoot.querySelector('.row'), 'Enter');
+        await press(el.shadowRoot.querySelector('swipe-row'), 'Enter');
 
         expect(location.pathname).toBe('/bout/k1/capture');
       });
 
       it('opens a bout on Space, the other activation key', async () => {
         await dispatch('bout:created', { boutId: 'k2', weapon: 'foil', participants: {} });
-        await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
 
-        await press(el.shadowRoot.querySelector('.row'), ' ');
+        await press(el.shadowRoot.querySelector('swipe-row'), ' ');
 
         expect(location.pathname).toBe('/bout/k2/capture');
       });
 
       it('ignores keys that are not activations, so arrowing through the list is safe', async () => {
         await dispatch('bout:created', { boutId: 'k3', weapon: 'foil', participants: {} });
-        await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
         history.replaceState({}, '', '/');
 
-        await press(el.shadowRoot.querySelector('.row'), 'ArrowDown');
-        await press(el.shadowRoot.querySelector('.row'), 'Tab');
+        await press(el.shadowRoot.querySelector('swipe-row'), 'ArrowDown');
+        await press(el.shadowRoot.querySelector('swipe-row'), 'Tab');
 
         expect(location.pathname).toBe('/');
       });
@@ -214,10 +244,10 @@ describe('home-page', () => {
       it('will not open a finished bout, matching the click behaviour', async () => {
         await dispatch('bout:created', { boutId: 'k4', weapon: 'foil', participants: {} });
         await dispatch('bout:completed', { boutId: 'k4' });
-        await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
         history.replaceState({}, '', '/');
 
-        await press(el.shadowRoot.querySelector('.row'), 'Enter');
+        await press(el.shadowRoot.querySelector('swipe-row'), 'Enter');
 
         expect(location.pathname).toBe('/');
       });
@@ -288,13 +318,13 @@ describe('home-page', () => {
   });
 
   describe('labelling a bout with nothing to label it by', () => {
-    const names = () => el.shadowRoot.querySelector('.row .names').textContent;
+    const names = () => el.shadowRoot.querySelector('swipe-row .names').textContent;
 
     it('falls back to "Bout" when there is no usable creation time', async () => {
       // Reachable from an imported file: createdAt is whatever was in the
       // event. Without the guard this rendered "NaN NaN NaN:NaN".
       await dispatch('bout:created', { boutId: 'nb1', weapon: 'foil', participants: {} }, Number.NaN);
-      await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
 
       expect(names()).toBe('Bout');
     });
@@ -303,16 +333,16 @@ describe('home-page', () => {
       await dispatch('bout:created', {
         boutId: 'nb2', weapon: 'foil', participants: { B: { label: 'Bob' } },
       });
-      await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
 
       expect(names()).toBe('Green vs Bob');
     });
 
     it('shows 0–0 for a bout whose score has not been touched yet', async () => {
       await dispatch('bout:created', { boutId: 'nb3', weapon: 'foil', participants: {} });
-      await settled(() => expect(el.shadowRoot.querySelector('.row')).toBeTruthy());
+      await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
 
-      const row = el.shadowRoot.querySelector('.row');
+      const row = el.shadowRoot.querySelector('swipe-row');
       expect(row.querySelector('.side-a').textContent).toBe('0');
       expect(row.querySelector('.side-b').textContent).toBe('0');
     });

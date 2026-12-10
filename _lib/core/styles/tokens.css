@@ -35,6 +35,12 @@
   --color-accent-light:    #FDF0E8;   /* tinted backgrounds, badges */
   --color-accent-dark:     #C4622E;   /* pressed states */
   --color-accent-subtle:   rgba(232, 130, 74, 0.10); /* hover and selected surfaces */
+  /* Accent-coloured TEXT at body size. Darker than --color-accent-dark because
+     text is judged at 4.5:1, not the 3:1 a mark or an icon gets: the accent
+     itself is only 2.72:1 on white and would fail. 4.95:1 on --color-surface.
+     If you change --color-accent you must set this too — it cannot be derived
+     reliably. See docs/theming.md → Accent-coloured text. */
+  --color-accent-text:     #B35526;
 
   /* ----------------------------------------------------------
      COLOUR — Semantic
@@ -112,10 +118,15 @@
   /* ----------------------------------------------------------
      BORDER RADIUS
      ---------------------------------------------------------- */
-  --radius-sm:    6px;
-  --radius-md:    12px;
-  --radius-lg:    20px;
-  --radius-xl:    28px;
+  /* Tightened from 6/12/20/28. At the old scale a small card read as bubbly
+     and competed with the accent for attention. xl moves too, or lg at 14
+     beside xl at 28 becomes a 2x jump where every other step is ~1.75x.
+     Override any of these in your app's own <style> block in index.html —
+     it is developer-owned, so `socle update` never touches it. */
+  --radius-sm:    4px;
+  --radius-md:    8px;
+  --radius-lg:    14px;
+  --radius-xl:    20px;
   --radius-full:  9999px;   /* pills, avatars */
 
   /* ----------------------------------------------------------
@@ -176,6 +187,8 @@
   --color-accent-light:    #2D1F14;
   --color-accent-dark:     #F0945C;
   --color-accent-subtle:   rgba(232, 130, 74, 0.15);
+  /* Lighter here, not darker: the surface it sits on is near-black. 6.04:1. */
+  --color-accent-text:     #F0945C;
 
   --color-success:         #34C77A;
   --color-success-light:   #0D2018;

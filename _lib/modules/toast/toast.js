@@ -1,8 +1,7 @@
 import { t } from '../../core/strings.js';
-import { attachScrollClaim, dominantAxis } from '../../core/scroll-claim.js';
+import { attachPointerGesture } from '../../core/pointer-gesture.js';
 
 const SWIPE_THRESHOLD = 120; // calibrated on-device — 60 dismissed too easily on a real swipe
-const TAP_THRESHOLD = 18; // matches modules/gestures/gestures.js's own constant
 const DISMISS_DURATION = 200; // fallback when transitionend doesn't fire
 const DRAG_TRANSITION = 'transform var(--duration-fast, 120ms) ease, opacity var(--duration-fast, 120ms) ease';
 
@@ -224,7 +223,7 @@ export function toast(message, type = 'info', { duration, action, actions } = {}
     if (dismissed) return;
     dismissed = true;
     clearTimeout(timerId);
-    removeScrollClaim();
+    detachGesture();
     document.removeEventListener('keydown', onKeyDown);
     if (activeToast === handle) activeToast = null;
 
@@ -279,59 +278,14 @@ export function toast(message, type = 'info', { duration, action, actions } = {}
   el.addEventListener('focusout', resumeTimer);
   document.addEventListener('keydown', onKeyDown);
 
-  // Swipe-to-dismiss — pointer capture is essential here, not optional: without
-  // it, a fast swipe that carries the pointer outside the toast's own bounds
-  // never delivers pointerup back to `el`, so the gesture silently does
-  // nothing. Follows the finger live (no transition while dragging) and
-  // either continues the motion out (past SWIPE_THRESHOLD) or springs back.
-  //
-  // Direction-lock mirrors modules/gestures/gestures.js's own _gestureMove:
-  // track dx AND dy from pointerdown, wait for the euclidean distance to
-  // cross TAP_THRESHOLD before deciding anything (so a plain tap never
-  // engages the gesture at all), then classify by whichever axis moved more.
-  // A vertical-dominant move is 'cancelled' — never becomes a drag — so a
-  // vertical swipe on the toast does nothing, rather than a confused partial
-  // horizontal drag.
-  //
-  // Capture (and 'swipe' phase) only starts for a confirmed horizontal move.
-  // This is also what keeps a plain press-and-release on the action/close
-  // button from ever capturing the pointer: same reasoning as the gesture
-  // mixin's own comment — capturing on pointerdown would redirect the
-  // resulting click to `el`, breaking the button.
-  let dragStartX = null;
-  let dragStartY = null;
-  let dragPhase = 'idle'; // 'idle' | 'tracking' | 'swipe' | 'cancelled'
-  // Decided on its own, smaller threshold than the phase transition above: by the time
-  // an 18px euclidean move is confirmed the browser has already committed, and a fling
-  // it generates outlives the gesture to eat the next tap.
-  let dragClaim; // 'x' = ours, 'browser' = conceded, undefined = undecided
-  const removeScrollClaim = attachScrollClaim(el, () => dragClaim === 'x');
-
-  const onDragMove = e => {
-    if (dragClaim === undefined) dragClaim = dominantAxis(e.clientX - dragStartX, e.clientY - dragStartY);
-    if (dragPhase === 'cancelled') return;
-    const dx = e.clientX - dragStartX;
-    if (dragPhase === 'tracking') {
-      const dy = e.clientY - dragStartY;
-      if (Math.sqrt(dx * dx + dy * dy) <= TAP_THRESHOLD) return;
-      if (Math.abs(dy) >= Math.abs(dx)) {
-        dragPhase = 'cancelled';
-        return;
-      }
-      dragPhase = 'swipe';
-      el.setPointerCapture(e.pointerId);
-      el.style.transition = 'none';
-    }
-    el.style.transform = `translateX(${dx}px)`;
-    el.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / (SWIPE_THRESHOLD * 2)));
-  };
-
-  const removeDragListeners = () => {
-    el.removeEventListener('pointermove', onDragMove);
-    el.removeEventListener('pointerup', onDragEnd);
-    el.removeEventListener('pointercancel', onDragCancel);
-  };
-
+  // Swipe-to-dismiss. The tap-vs-drag decision, the axis claim and the
+  // deliberately-deferred pointer capture all come from
+  // core/pointer-gesture.js — this file used to carry its own copy of that
+  // machine. Capture matters here specifically: without it a fast swipe that
+  // leaves the toast's own bounds never delivers pointerup back to `el` and
+  // the gesture silently does nothing. Deferring it until the drag is
+  // confirmed is what keeps a plain press on the action button working, since
+  // capturing on pointerdown would redirect the resulting click to `el`.
   const springBack = () => {
     if (reducedMotion()) {
       el.style.transition = '';
@@ -345,39 +299,18 @@ export function toast(message, type = 'info', { duration, action, actions } = {}
     el.addEventListener('transitionend', () => { el.style.transition = ''; }, { once: true });
   };
 
-  function onDragEnd(e) {
-    removeDragListeners();
-    const dx = e.clientX - dragStartX;
-    const wasSwipe = dragPhase === 'swipe';
-    dragStartX = null;
-    dragStartY = null;
-    dragPhase = 'idle';
-    dragClaim = undefined;
-    if (!wasSwipe) return; // plain tap, or a vertical/cancelled move — never captured
-    if (Math.abs(dx) > SWIPE_THRESHOLD) dismiss({ swipeDx: dx });
-    else springBack();
-  }
-
-  function onDragCancel() {
-    const wasSwipe = dragPhase === 'swipe';
-    removeDragListeners();
-    dragStartX = null;
-    dragStartY = null;
-    dragPhase = 'idle';
-    dragClaim = undefined;
-    if (wasSwipe) springBack();
-  }
-
-  el.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    dragStartX = e.clientX;
-    dragStartY = e.clientY;
-    dragPhase = 'tracking';
-    dragClaim = undefined;
-    el.addEventListener('pointermove', onDragMove);
-    el.addEventListener('pointerup', onDragEnd);
-    el.addEventListener('pointercancel', onDragCancel);
-  });
+  const detachGesture = attachPointerGesture(el, {
+    onSwipeMove: (e) => {
+      el.style.transition = 'none'; // follow the finger, no easing
+      el.style.transform = `translateX(${e.dx}px)`;
+      el.style.opacity = String(Math.max(0.3, 1 - Math.abs(e.dx) / (SWIPE_THRESHOLD * 2)));
+    },
+    onSwipe: (e) => {
+      if (Math.abs(e.dx) > SWIPE_THRESHOLD) dismiss({ swipeDx: e.dx });
+      else springBack();
+    },
+    onSwipeCancel: springBack,
+  }, { axis: 'x', selectNone: false });
 
   c.appendChild(el);
   startTimer();

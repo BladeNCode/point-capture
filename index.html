@@ -28,7 +28,16 @@
 
          Base: fencing whites + blade-steel greys, cool and clinical,
          deliberately desaturated/monochrome rather than a saturated brand
-         color. Accent: a single sharp steel-blue. New --color-side-a/-b
+         color. Accent: #22AFC9 — teal-blue, picked directly, lightened
+         from the requested #1D97AD per "or slightly lighter" (L 46% vs
+         40%, same hue/saturation). Hue 189°, landing inside the 180-195°
+         band the previous blue was deliberately steered around — reserved
+         for a clock-active PRIORITY badge concept from the UI research
+         docs, never built but still spoken for. Flagged, then applied
+         anyway — a deliberate choice, not an oversight. --color-on-accent
+         stays dark ink: white measures 2.61:1 here, dark ink 6.48:1.
+         --color-warning stays at 26° regardless. New
+         --color-side-a/-b
          tokens (not in core tokens.css) mirror the real scoring
          apparatus's green/red lamps — used wherever side A vs B needs to
          be visually distinct (score display, touch log), not just as
@@ -44,15 +53,32 @@
         --color-text-secondary: #6B7280;
         --color-text-muted:     #9198A1;
 
-        --color-accent:         #52708A;
-        --color-accent-light:   #E9EEF2;
-        --color-accent-dark:    #3C5468;
-        --color-accent-subtle:  rgba(82, 112, 138, 0.10);
+        --color-accent:         #22AFC9;
+        --color-accent-light:   #ECF7F9;
+        --color-accent-dark:    #167283;
+        --color-accent-subtle:  rgba(34, 175, 201, 0.10);
         /* Deliberately theme-invariant, unlike --color-text-inverse (which
            flips with the surface it's designed to pair with, e.g.
            --color-action-dark). --color-accent itself doesn't flip between
-           themes, so its "on" text shouldn't either — always white here. */
-        --color-on-accent:      #FFFFFF;
+           themes, so this doesn't either — still FLIPPED TO DARK. White on
+           #22AFC9 measures ~2.6:1, unusable; dark ink (matching
+           --color-text-primary) measures 6.48:1. */
+        --color-on-accent:      #1A1D21;
+
+        /* New in Socle 1.8.0: segmented-control's selected label uses this,
+           not --color-accent directly. Reuses --color-accent-dark's value —
+           already clears 5.57:1 on --color-surface. */
+        --color-accent-text:    #167283;
+
+        /* Overridden from _lib's default (#E8A020) to actually separate
+           from the accent above and the amber cluster below — the
+           library's own value sits at hue 38.4°, within 7° of the gold
+           accent (38.7°) and barely further from score-pending (42.1°) or
+           card-yellow (45.7°). Shifted to 26° — true orange, not amber —
+           at the same lightness/saturation as before, so it reads as a
+           different hue family rather than a dimmer or brighter version
+           of the same one. */
+        --color-warning:        #E87720;
 
         --color-side-a:         #1FA463;
         --color-side-a-light:   #E4F7EC;
@@ -134,10 +160,15 @@
         --color-text-secondary: #9BA1AA;
         --color-text-muted:     #6E747C;
 
-        --color-accent:         #52708A;
-        --color-accent-light:   #1C2A34;
-        --color-accent-dark:    #8AB0CC;
-        --color-accent-subtle:  rgba(110, 147, 176, 0.18);
+        --color-accent:         #22AFC9;
+        --color-accent-light:   #0F292E;
+        --color-accent-dark:    #167283;
+        --color-accent-subtle:  rgba(34, 175, 201, 0.18);
+        /* 9.20:1 on dark --color-surface (#212428) — comfortably past 4.5:1. */
+        --color-accent-text:    #73D5E7;
+
+        /* Same shift as the light theme — hue 26° instead of _lib's 35.2°. */
+        --color-warning:        #FF9340;
 
         --color-side-a:         #3DD68C;
         --color-side-a-light:   #0E2A1D;
@@ -153,7 +184,7 @@
            the fix belongs on the scrolling root, not in a gesture handler. */
         overscroll-behavior-y: contain;
         background-color: var(--color-bg);
-        background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(82,112,138,0.06) 0%, transparent 70%);
+        background-image: radial-gradient(ellipse 80% 40% at 50% 0%, rgba(34,175,201,0.06) 0%, transparent 70%);
         color: var(--color-text-primary);
         font-family: var(--font-family);
         font-size: var(--font-size-body);

@@ -334,10 +334,14 @@ describe('modal-dialog — accessibility attributes', () => {
 describe('modal-dialog — swipe-down-to-dismiss', () => {
   function drag(el, { from = 0, to, downAt, upAt } = {}) {
     const handle = el.shadowRoot.querySelector('.handle');
-    // _handleDown reads Date.now() once (startTime), _handleUp reads it once (elapsed).
-    if (downAt !== undefined) vi.spyOn(Date, 'now').mockReturnValueOnce(downAt).mockReturnValueOnce(upAt);
+    // A controllable clock rather than a fixed number of mocked Date.now()
+    // calls: how many times the implementation reads the clock is its own
+    // business, and counting them coupled this helper to one version of it.
+    let clock = downAt;
+    if (downAt !== undefined) vi.spyOn(Date, 'now').mockImplementation(() => clock);
     handle.dispatchEvent(pointer('pointerdown', from));
     handle.dispatchEvent(pointer('pointermove', to));
+    if (upAt !== undefined) clock = upAt;
     handle.dispatchEvent(pointer('pointerup', to));
     return handle;
   }
@@ -550,6 +554,23 @@ describe('modal-dialog — tabs: swipe and tap on the handle', () => {
 
     handle.dispatchEvent(handlePointer('pointermove', 200, 30)); // 10px down
     expect(captured).toEqual([3]);                         // captured once it is a real drag
+  });
+
+  // The pre-existing capture test moves 10px, which clears any threshold. This
+  // one moves less than the 6px dot-tap guard — the case that broke when the
+  // threshold was read once at attach, before an app had set tabCount.
+  it('a dot tap with a few px of jitter does not become a dismiss drag', () => {
+    const el = mountWithTabs(3);
+    const handle = el.shadowRoot.querySelector('.handle');
+    const dialog = el.shadowRoot.querySelector('dialog');
+    const captured = [];
+    handle.setPointerCapture = (id) => captured.push(id);
+
+    handle.dispatchEvent(handlePointer('pointerdown', 200, 20));
+    handle.dispatchEvent(handlePointer('pointermove', 201, 23)); // ~3px of tremor
+    expect(captured).toEqual([]);              // never captured, so the dot's click survives
+    expect(dialog.style.transform).toBe('');   // and the sheet never moved
+    handle.dispatchEvent(handlePointer('pointerup', 201, 23));
   });
 
   it('a vertical drag starting directly on a dot still dismisses (dot no longer swallows the drag)', () => {
@@ -850,6 +871,34 @@ describe('modal-dialog — tabs: keyboard paging', () => {
   });
 });
 
+describe('modal-dialog — a dialog with no tabs leaves the horizontal axis alone', () => {
+  it('does not set an inline touch-action on the body', () => {
+    const el = mount();
+    // touch-action intersects down the ancestor chain, so conceding pan-x here
+    // would stop a consumer's own wide content from panning inside a plain dialog.
+    expect(el.shadowRoot.querySelector('.body').style.touchAction).toBe('');
+  });
+
+  it('takes the axis when tabs appear and gives it back when they go', () => {
+    const el = mount();
+    const body = el.shadowRoot.querySelector('.body');
+    el.tabCount = 3;
+    expect(body.style.touchAction).toBe('pan-y pinch-zoom');
+    el.tabCount = 0;
+    expect(body.style.touchAction).toBe('');
+  });
+
+  it('ignores a horizontal drag on the body entirely', () => {
+    const el = mount();
+    const body = el.shadowRoot.querySelector('.body');
+    body.dispatchEvent(pointerXY('pointerdown', 200, 100));
+    body.dispatchEvent(pointerXY('pointermove', 150, 100));
+    body.dispatchEvent(pointerXY('pointerup', 150, 100));
+    expect(body.style.transform).toBe('');
+    expect(el.activeTab).toBe(0);
+  });
+});
+
 describe('modal-dialog — tabs: swipe on the body', () => {
   it('a horizontal drag past the distance threshold changes tabs (left = next)', () => {
     const el = mountWithTabs(3);
@@ -959,9 +1008,12 @@ describe('modal-dialog — tabs: swipe on the body', () => {
     const onChange = vi.fn();
     el.addEventListener('modal-tab-change', onChange);
 
-    vi.spyOn(Date, 'now').mockReturnValueOnce(1000).mockReturnValueOnce(2000); // slow drag
+    // Controllable clock, not a counted number of Date.now() reads — see drag().
+    let clock = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
     body.dispatchEvent(pointerXY('pointerdown', 200, 100));
     body.dispatchEvent(pointerXY('pointermove', 190, 100)); // dx = -10, well under 20% of 300
+    clock = 2000;                                           // slow drag
     body.dispatchEvent(pointerXY('pointerup', 190, 100));
 
     expect(el.activeTab).toBe(0);
@@ -972,9 +1024,11 @@ describe('modal-dialog — tabs: swipe on the body', () => {
     const el = mountWithTabs(3);
     const body = el.shadowRoot.querySelector('.body');
 
-    vi.spyOn(Date, 'now').mockReturnValueOnce(1000).mockReturnValueOnce(1050); // 50ms
+    let clock = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
     body.dispatchEvent(pointerXY('pointerdown', 200, 100));
-    body.dispatchEvent(pointerXY('pointermove', 160, 100)); // dx = -40 in 50ms = 0.8 px/ms > 0.5
+    body.dispatchEvent(pointerXY('pointermove', 160, 100)); // dx = -40
+    clock = 1050;                                           // in 50ms = 0.8 px/ms > 0.5
     body.dispatchEvent(pointerXY('pointerup', 160, 100));
 
     expect(el.activeTab).toBe(1);

@@ -1,6 +1,7 @@
 import { AppElement } from '../../core/app-element.js';
 import { t } from '../../core/strings.js';
-import { attachScrollClaim, dominantAxis, CLAIM_THRESHOLD } from '../../core/scroll-claim.js';
+import { CLAIM_THRESHOLD } from '../../core/scroll-claim.js';
+import { attachPointerGesture } from '../../core/pointer-gesture.js';
 
 const MOBILE_BREAKPOINT = 600;
 
@@ -121,7 +122,7 @@ class ModalDialog extends AppElement {
             min-block-size: var(--space-6);
             margin-block-end: var(--space-2);
             /* The handle is vertical-only (dismiss), so it concedes the horizontal axis
-               and claims vertical explicitly — see _handleDown. It used to be 'none',
+               and claims vertical explicitly — see _handleDragMove. It used to be 'none',
                which owned both axes for a tab swipe it no longer has, and paid for it:
                a hard flick still started an invisible fling that ate the next tap, on
                the very surface that holds the tab dots. Nothing here scrolls
@@ -224,8 +225,13 @@ class ModalDialog extends AppElement {
     }
 
     this._onClose = () => {
-      this._teardownDrag(); // tear down any in-flight handle drag when closed by any route
-      this._teardownBodyDrag();
+      // Whatever route closed us, a finger may still be down on the handle; the
+      // pointerup that follows must not be read as a drag release.
+      clearTimeout(this._dragFallback);
+      this._detachHandleDrag?.cancel();
+      this._detachBodyDrag?.cancel();
+      this._clearDragStyles();
+      this._clearBodyDragStyles();
       this.dispatchEvent(new CustomEvent('modal-close', { bubbles: true, composed: true }));
     };
     this._dialog.addEventListener('close', this._onClose);
@@ -247,44 +253,77 @@ class ModalDialog extends AppElement {
     this._footerSlot.addEventListener('slotchange', this._onFooterSlotChange);
     this._onFooterSlotChange();
 
-    // Swipe-down-to-dismiss on the handle only, so it never competes with scrolling
-    // long slotted content. Per-drag move/up/cancel listeners are added on pointerdown
-    // and removed on up/cancel — mirroring modules/gestures/ lifecycle management.
-    this._onHandleDown = this._handleDown.bind(this);
-    this._onHandleMove = this._handleMove.bind(this);
-    this._onHandleUp = this._handleUp.bind(this);
-    this._onHandleCancel = this._handleCancel.bind(this);
-    this._handle.addEventListener('pointerdown', this._onHandleDown);
-    // The handle owns the vertical axis; see the comment above _handleDown.
-    this._removeHandleClaim = attachScrollClaim(this._handle, () => !!this._drag);
+    // Swipe-down-to-dismiss on the handle only, so it never competes with
+    // scrolling long slotted content. The handle owns the vertical axis.
+    //
+    // threshold is near-zero rather than the default 18px: nothing on a plain
+    // handle is tappable, so waiting would just make the sheet feel glued for
+    // the first 18px of every drag. With tabs the dot row lives inside the
+    // handle, so there the wait is real and CLAIM_THRESHOLD protects those taps.
+    this._detachHandleDrag = attachPointerGesture(this._handle, {
+      onSwipeMove: (e) => this._handleDragMove(e.dy),
+      onSwipe: (e) => this._handleDragEnd(e.dy, e.velocity),
+      onSwipeCancel: () => this._clearDragStyles(),
+    }, {
+      axis: 'y',
+      // Read per gesture, not here: apps set tabCount *after* the element is
+      // connected (see docs), so at attach time it is still undefined and a
+      // once-only read would leave every tabbed dialog at 0 — committing a
+      // dismiss-drag on a dot tap with a few px of jitter.
+      threshold: () => (this._tabCount > 1 ? CLAIM_THRESHOLD : 0),
+      // The handle is vertical and nothing else, so there is nothing to find
+      // out: claim from pointerdown rather than letting a hard flick start a
+      // fling while the first move is still being classified.
+      claimImmediately: true,
+      beforeStart: () => this._isSheet(),
+    });
 
     // Tabs: keyboard paging on the segment row, swipe paging on the body.
     this._onTabsKeydown = this._handleTabsKeydown.bind(this);
     this._handleTabs.addEventListener('keydown', this._onTabsKeydown);
 
-    this._onBodyDown = this._bodyDown.bind(this);
-    this._onBodyMove = this._bodyMove.bind(this);
-    this._onBodyUp = this._bodyUp.bind(this);
-    this._onBodyCancel = this._bodyCancel.bind(this);
-    this._body.addEventListener('pointerdown', this._onBodyDown);
-    // Registered permanently, not per-gesture: Chrome only leaves touchmove cancelable
-    // when a blocking listener existed as the touch sequence began.
-    this._removeBodyClaim = attachScrollClaim(this._body, () => this._bodyDrag?.claim === 'x');
+    // Attached only while tabs exist — see _syncBodyDrag.
+    this._syncBodyDrag();
+  }
+
+  // The body's gesture is attached and detached with tabCount rather than
+  // living for the element's whole life. Attaching sets an inline touch-action
+  // that concedes pan-x, and that must not apply to a dialog with no tab swipe:
+  // touch-action intersects down the whole ancestor chain, so it would stop a
+  // consumer's own wide table or chart from panning horizontally inside a plain
+  // dialog. The .body.has-tabs CSS rule is conditional for exactly this reason.
+  _syncBodyDrag() {
+    const wantsDrag = this._tabCount > 1;
+    if (wantsDrag === !!this._detachBodyDrag) return;
+
+    if (!wantsDrag) {
+      this._detachBodyDrag(); // restores the body's touch-action for us
+      this._detachBodyDrag = null;
+      return;
+    }
+
+    this._detachBodyDrag = attachPointerGesture(this._body, {
+      onSwipeMove: (e) => this._bodyDragMove(e.dx),
+      onSwipe: (e) => this._bodyDragEnd(e.dx, e.velocity),
+      onSwipeCancel: () => this._clearBodyDragStyles(),
+    }, {
+      axis: 'x',
+      threshold: CLAIM_THRESHOLD,
+      beforeStart: (e) => this._bodyAcceptsDrag(e),
+    });
   }
 
   unsubscribe() {
     this._dialog?.removeEventListener('close', this._onClose);
     this._dialog?.removeEventListener('click', this._onBackdrop);
-    this._handle?.removeEventListener('pointerdown', this._onHandleDown);
-    this._removeHandleClaim?.();
-    this._removeHandleClaim = null;
+    this._detachHandleDrag?.();
+    this._detachHandleDrag = null;
     this._handleTabs?.removeEventListener('keydown', this._onTabsKeydown);
-    this._body?.removeEventListener('pointerdown', this._onBodyDown);
-    this._removeBodyClaim?.();
-    this._removeBodyClaim = null;
+    this._detachBodyDrag?.();
+    this._detachBodyDrag = null;
     this._footerSlot?.removeEventListener('slotchange', this._onFooterSlotChange);
-    this._teardownDrag();
-    this._teardownBodyDrag();
+    this._clearDragStyles();
+    this._clearBodyDragStyles();
   }
 
   _isSheet() {
@@ -294,15 +333,6 @@ class ModalDialog extends AppElement {
   _reducedMotion() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
-
-  // ── Swipe-down-to-dismiss (handle) ──────────────────────────────────────
-  // With no tabs, the handle has one gesture (dismiss) and this forks nowhere —
-  // pointerdown captures immediately and every move is tracked as vertical,
-  // exactly as before. With tabs, the handle is shared with the dot row, so a
-  // touch there might be a tap (native click on a .tab-seg), a vertical
-  // dismiss-drag, or a horizontal tab-swipe. Capture and commitment are
-  // deferred until ~10px of movement classifies the direction — mirroring
-  // _bodyDown/_bodyMove's approach — so a tap still resolves to its own click.
 
   // ── Swipe-down-to-dismiss (handle) ───────────────────────────────────────
   // Vertical only. Horizontal tab-swipe used to live here too, which forced
@@ -314,57 +344,17 @@ class ModalDialog extends AppElement {
   // gesture causing it. Removing the handle's horizontal swipe lets it concede the
   // horizontal axis and claim vertical, which is the rule everything else follows.
   // Tabs are still changed by swiping the body, tapping a dot, or the arrow keys.
-  _handleDown(e) {
-    if (e.button !== 0 || !this._isSheet()) return;
-    const hasTabs = this._tabCount > 1;
-    this._drag = {
-      startY: e.clientY,
-      startTime: Date.now(),
-      pointerId: e.pointerId,
-      height: this._dialog.getBoundingClientRect().height,
-      // Capture is deferred while tabs are present: capturing on pointerdown redirects
-      // the click to .handle, which would stop the tab dots inside it working.
-      captured: !hasTabs,
-    };
-    if (!hasTabs) {
-      this._handle.setPointerCapture(e.pointerId);
-      this._dialog.style.transition = 'none';
-    }
-    this._handle.addEventListener('pointermove', this._onHandleMove);
-    this._handle.addEventListener('pointerup', this._onHandleUp);
-    this._handle.addEventListener('pointercancel', this._onHandleCancel);
-  }
-
-  _handleMove(e) {
-    const d = this._drag;
-    if (!d) return;
-    const dy = e.clientY - d.startY;
-
-    if (!d.captured) {
-      if (Math.abs(dy) < CLAIM_THRESHOLD) return;
-      this._handle.setPointerCapture(d.pointerId);
-      this._dialog.style.transition = 'none';
-      d.captured = true;
-    }
-
+  _handleDragMove(dy) {
+    this._dialog.style.transition = 'none';
     // Follow the finger downward; clamp upward drags to rest so the sheet never rises.
     this._dialog.style.transform = `translateY(${Math.max(0, dy)}px)`;
   }
 
-  _handleUp(e) {
-    const d = this._drag;
-    if (!d) return;
-    this._removeDragListeners();
-    this._drag = null;
-    // Never crossed the threshold — a tap, not a drag. Let the dot's native click fire.
-    if (!d.captured) return;
-    this._resolveDismiss(e.clientY - d.startY, d.startTime, d.height);
-  }
-
-  _resolveDismiss(dy, startTime, height) {
-    const elapsed = Date.now() - startTime;
-    const velocity = elapsed > 0 ? dy / elapsed : 0;
-    const commit = dy > height * DISMISS_DISTANCE_RATIO || velocity > DISMISS_VELOCITY;
+  _handleDragEnd(dy, velocity) {
+    const height = this._dialog.getBoundingClientRect().height;
+    // velocity is unsigned; only a downward drag may commit.
+    const commit = dy > height * DISMISS_DISTANCE_RATIO
+      || (dy > 0 && velocity > DISMISS_VELOCITY);
 
     if (this._reducedMotion()) {
       this._clearDragStyles();
@@ -374,13 +364,6 @@ class ModalDialog extends AppElement {
 
     if (commit) this._commitDismiss();
     else this._springBack();
-  }
-
-  _handleCancel() {
-    if (!this._drag) return;
-    this._removeDragListeners();
-    this._drag = null;
-    this._clearDragStyles();
   }
 
   _commitDismiss() {
@@ -411,23 +394,10 @@ class ModalDialog extends AppElement {
     this._dragFallback = setTimeout(onEnd, DRAG_FALLBACK_MS);
   }
 
-  _removeDragListeners() {
-    this._handle?.removeEventListener('pointermove', this._onHandleMove);
-    this._handle?.removeEventListener('pointerup', this._onHandleUp);
-    this._handle?.removeEventListener('pointercancel', this._onHandleCancel);
-  }
-
   _clearDragStyles() {
     if (!this._dialog) return;
     this._dialog.style.transition = '';
     this._dialog.style.transform = '';
-  }
-
-  _teardownDrag() {
-    clearTimeout(this._dragFallback);
-    this._removeDragListeners();
-    this._drag = null;
-    this._clearDragStyles();
   }
 
   // ── Tabs ─────────────────────────────────────────────────────────────────
@@ -440,6 +410,7 @@ class ModalDialog extends AppElement {
     this._tabCount = count;
     this._activeTab = Math.min(this._activeTab, Math.max(0, count - 1));
     this._renderTabSegments();
+    if (this._body) this._syncBodyDrag();
   }
 
   get activeTab() { return this._activeTab ?? 0; }
@@ -549,26 +520,18 @@ class ModalDialog extends AppElement {
   // setPointerCapture() is still not a tool for any of this — it only redirects event
   // delivery, it cannot reclaim a gesture the browser already owns.
 
-  _bodyDown(e) {
-    if (e.button !== 0 || this._tabCount <= 1) return;
-    if (e.target.closest('button, a, input, textarea, select, [contenteditable]')) return;
+  // Declines the sequence instead of tracking it. Returning false here is free —
+  // no state exists yet, nothing has been captured, and the browser keeps the
+  // gesture entirely.
+  _bodyAcceptsDrag(e) {
+    if (this._tabCount <= 1) return false;
+    if (e.target.closest('button, a, input, textarea, select, [contenteditable]')) return false;
     // Doesn't restore that descendant's native panning (pan-y on .body is static and
     // still strips pan-x from descendants, which can't be loosened) — its purpose is
     // purely to stop our own tab-swipe tracking from hijacking a gesture the user
     // aimed at that scroller's content.
-    if (this._withinHorizontalScroller(e)) return;
-    this._bodyDrag = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startTime: Date.now(),
-      width: this._body.getBoundingClientRect().width,
-      pointerId: e.pointerId,
-      claim: undefined, // 'x' = ours, 'y' = conceded, undefined = undecided
-      lastDx: 0,
-    };
-    this._body.addEventListener('pointermove', this._onBodyMove);
-    this._body.addEventListener('pointerup', this._onBodyUp);
-    this._body.addEventListener('pointercancel', this._onBodyCancel);
+    if (this._withinHorizontalScroller(e)) return false;
+    return true;
   }
 
   // Walks composedPath(), not parentElement. Pointer events are composed, so the target
@@ -591,47 +554,21 @@ class ModalDialog extends AppElement {
     return false;
   }
 
-  _bodyMove(e) {
-    const d = this._bodyDrag;
-    if (!d) return;
-    const dx = e.clientX - d.startX;
-    const dy = e.clientY - d.startY;
-
-    if (d.claim === undefined) {
-      d.claim = dominantAxis(dx, dy);
-      if (d.claim === undefined) return;
-      if (d.claim !== 'x') {
-        // Vertical belongs to the browser under pan-y. Hand it over completely and stop
-        // tracking — native scrolling with native momentum, nothing replicated in JS.
-        this._removeBodyDragListeners();
-        this._bodyDrag = null;
-        return;
-      }
-      this._body.setPointerCapture(d.pointerId);
-      this._body.style.transition = 'none';
-    }
-
-    d.lastDx = dx;
+  _bodyDragMove(dx) {
+    this._body.style.transition = 'none';
     this._body.style.transform = `translateX(${dx}px)`;
   }
 
-  _bodyUp() {
-    const d = this._bodyDrag;
-    if (!d) return;
-    this._removeBodyDragListeners();
-    this._bodyDrag = null;
-    if (d.claim !== 'x') return; // never crossed the threshold — a tap, not a swipe
-
-    const elapsed = Date.now() - d.startTime;
-    const velocity = elapsed > 0 ? Math.abs(d.lastDx) / elapsed : 0;
-    const commit = Math.abs(d.lastDx) > d.width * TAB_SWIPE_DISTANCE_RATIO || velocity > TAB_SWIPE_VELOCITY;
+  _bodyDragEnd(dx, velocity) {
+    const width = this._body.getBoundingClientRect().width;
+    const commit = Math.abs(dx) > width * TAB_SWIPE_DISTANCE_RATIO || velocity > TAB_SWIPE_VELOCITY;
 
     if (commit) {
       // No animation on this path: _selectTab swaps in the new tab's content at
       // .body's natural position, and Telos's own entrance animation on that
       // incoming content takes over from there — see the module feedback.
       this._clearBodyDragStyles();
-      this._selectTab(this._activeTab + (d.lastDx < 0 ? 1 : -1));
+      this._selectTab(this._activeTab + (dx < 0 ? 1 : -1));
       return;
     }
 
@@ -652,30 +589,12 @@ class ModalDialog extends AppElement {
     this._bodyDragFallback = setTimeout(onEnd, DRAG_FALLBACK_MS);
   }
 
-  _bodyCancel() {
-    this._removeBodyDragListeners();
-    this._bodyDrag = null;
-    this._clearBodyDragStyles();
-  }
-
-  _removeBodyDragListeners() {
-    this._body?.removeEventListener('pointermove', this._onBodyMove);
-    this._body?.removeEventListener('pointerup', this._onBodyUp);
-    this._body?.removeEventListener('pointercancel', this._onBodyCancel);
-  }
-
   _clearBodyDragStyles() {
     if (!this._body) return;
     this._body.style.transition = '';
     this._body.style.transform = '';
   }
 
-  _teardownBodyDrag() {
-    clearTimeout(this._bodyDragFallback);
-    this._removeBodyDragListeners();
-    this._bodyDrag = null;
-    this._clearBodyDragStyles();
-  }
 
   show(focusEl = null) {
     // Clear any leftover inline transform/transition so a prior drag can't leave the

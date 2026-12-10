@@ -6,6 +6,18 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.4.0] — 2026-12-10
+
+### Added
+- Deleting a bout from the list is now swipe-or-tap-to-reveal, tap-to-delete, with an Undo toast — no confirmation dialog. Built on Socle 1.8.0's new `<swipe-row>`.
+- A new `bout:restored` event (compensating event for `bout:deleted`) so the Undo above can actually reverse a soft delete, not just hide it.
+- A new accent colour — electric teal-blue (`#22AFC9`), replacing the original steel-blue "Steel & White" theme. `--color-on-accent` and the new `--color-accent-text` token (Socle 1.8.0) are tuned alongside it.
+- `--color-warning` shifted to a true orange (hue 26°) to stay distinct from the new accent and the existing amber/gold cluster (`--color-score-pending`, card-yellow).
+
+### Changed
+- The weapon picker on Home is now Socle 1.8.0's `<segmented-control>` instead of a hand-rolled pill-radio group.
+- Updated Socle to 1.8.0: `modules/ui` (`swipe-row`, `segmented-control`, `toggle-switch`, `check-box`, `radio-option`), the tightened radius scale (`4/8/14/20`), and a fix for `_lib/core/test-setup.js` printing an `ExperimentalWarning` on every test run under Node 22+.
+
 ## [0.3.0] — 2026-12-06
 
 ### Added

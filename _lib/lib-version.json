@@ -1,12 +1,13 @@
 {
-  "version": "1.7.4",
+  "version": "1.8.0",
   "modules": [
     "core",
     "gestures",
     "sync",
     "app-header",
     "modal-dialog",
-    "toast"
+    "toast",
+    "ui"
   ],
   "store": "event-log",
   "scaffolded": "2026-09-13"
