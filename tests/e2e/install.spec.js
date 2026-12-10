@@ -32,13 +32,18 @@ test('icon declared in manifest is reachable', async ({ page, baseURL }) => {
 
 test('service worker registers successfully', async ({ page, baseURL }) => {
   await page.goto(baseURL);
+  // Reading getRegistration() right after goto() is a race — on a slower
+  // runner the SW can still be nowhere near active, so the check reads
+  // 'none' intermittently (seen on CI, not locally, which is exactly the
+  // signature of a race rather than a real failure). serviceWorker.ready
+  // is the standard way to wait for "there is an active worker for this
+  // scope" instead of polling or guessing a timeout.
   const swState = await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) return 'unsupported';
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sw = reg?.active ?? reg?.installing ?? reg?.waiting;
-    return sw?.state ?? 'none';
+    const reg = await navigator.serviceWorker.ready;
+    return reg.active?.state ?? 'none';
   });
-  expect(['activating', 'activated', 'installing', 'installed']).toContain(swState);
+  expect(['activating', 'activated']).toContain(swState);
 });
 
 // ── Manual checklist ──────────────────────────────────────────────────────────
