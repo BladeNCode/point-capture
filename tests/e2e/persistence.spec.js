@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 
 const ROUTER = `document.querySelector('app-router')?.shadowRoot`;
 const HOME = `${ROUTER}?.querySelector('home-page')?.shadowRoot`;
-const CAPTURE = `${ROUTER}?.querySelector('capture-page')?.shadowRoot`;
+// The capture route hosts the shared <bout-capture> screen, one shadow root down.
+const CAPTURE = `${ROUTER}?.querySelector('capture-page')?.shadowRoot?.querySelector('bout-capture')?.shadowRoot`;
 
 // Above the Gestures mixin's 500ms LONG_PRESS_DELAY. page.locator().click()
 // cannot drive these components — the mixin listens for pointer events.
@@ -65,7 +66,7 @@ test.describe('Data persistence', () => {
     await page.goto('/');
     await waitForHome(page);
 
-    const bouts = await page.evaluate(`${HOME}.querySelectorAll('swipe-row[data-id]').length`);
+    const bouts = await page.evaluate(`${HOME}.querySelector('bout-list').shadowRoot.querySelectorAll('swipe-row[data-id]').length`);
     expect(bouts).toBeGreaterThan(0);
   });
 

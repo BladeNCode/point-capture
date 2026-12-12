@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 const ROUTER = `document.querySelector('app-router')?.shadowRoot`;
-const CAPTURE = `${ROUTER}?.querySelector('capture-page')?.shadowRoot`;
+// The capture route hosts the shared <bout-capture> screen, one shadow root down.
+const CAPTURE = `${ROUTER}?.querySelector('capture-page')?.shadowRoot?.querySelector('bout-capture')?.shadowRoot`;
 
 // Above the Gestures mixin's 500ms LONG_PRESS_DELAY. The hold is the real
 // referee gesture — a plain click only halts the clock — and page.mouse is

@@ -12,9 +12,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { t } from '../../_lib/core/strings.js';
 
-const sources = ['app/pages', 'app/store'].flatMap(dir =>
-  readdirSync(join(process.cwd(), dir))
-    .filter(f => f.endsWith('.js'))
+// app/components/<name>/<name>.js, one folder per component.
+const sources = ['app/pages', 'app/store', 'app/components'].flatMap(dir =>
+  readdirSync(join(process.cwd(), dir), { recursive: true })
+    .filter(f => f.endsWith('.js') && !f.endsWith('.test.js'))
     .map(f => ({ file: `${dir}/${f}`, src: readFileSync(join(process.cwd(), dir, f), 'utf8') }))
 );
 
@@ -25,7 +26,7 @@ describe('string registration', () => {
     // Without this, a regex that matched nothing would make every assertion
     // below pass vacuously. That exact false negative has happened here.
     const total = sources.reduce((n, { src }) => n + literalKeys(src).length, 0);
-    expect(total).toBeGreaterThan(30);
+    expect(total).toBeGreaterThan(15);
   });
 
   it.each(sources.filter(s => literalKeys(s.src).length > 0).map(s => s.file))(

@@ -26,6 +26,16 @@ const flush = () => new Promise(r => setTimeout(r, 0));
 // Wait for the postcondition, never for a duration.
 const settled = fn => vi.waitFor(fn, { timeout: 2000, interval: 5 });
 
+// The page hosts <bout-list> and <new-bout-form>, each in a shadow root of its
+// own. These tests drive the whole stack through the page, so `q` finds an
+// element wherever in it it lives, and `qa` collects matches from all of it.
+const roots = el => {
+  const s = el.shadowRoot;
+  return [s, s.querySelector('bout-list').shadowRoot, s.querySelector('new-bout-form').shadowRoot];
+};
+const q = (el, selector) => roots(el).map(r => r.querySelector(selector)).find(Boolean) ?? null;
+const qa = (el, selector) => roots(el).flatMap(r => [...r.querySelectorAll(selector)]);
+
 describe('home-page', () => {
   let el;
 
@@ -47,25 +57,23 @@ describe('home-page', () => {
   });
 
   it('shows the empty-state message with no bouts', () => {
-    expect(el.shadowRoot.querySelector('#empty-msg').hidden).toBe(false);
+    expect(q(el, '#empty-msg').hidden).toBe(false);
   });
 
   it('New Bout with defaults creates an in-progress foil bout and navigates to capture', async () => {
-    const sr = el.shadowRoot;
-    sr.querySelector('#new-bout-btn').click();
-    sr.querySelector('#start-btn').click();
+    q(el, '#new-bout-btn').click();
+    q(el, '#start-btn').click();
 
     await settled(() => expect(location.pathname).toMatch(/^\/bout\/.+\/capture$/));
   });
 
   it('lists a created bout with its weapon and status', async () => {
-    const sr = el.shadowRoot;
-    sr.querySelector('#new-bout-btn').click();
-    sr.querySelector('#weapon-control').shadowRoot.querySelector('input[value="epee"]').click();
-    sr.querySelector('#start-btn').click();
+    q(el, '#new-bout-btn').click();
+    q(el, '#weapon-control').shadowRoot.querySelector('input[value="epee"]').click();
+    q(el, '#start-btn').click();
 
     await settled(() => {
-      const row = sr.querySelector('swipe-row');
+      const row = q(el, 'swipe-row');
       expect(row).toBeTruthy();
       // The row shows the DISPLAY form, not the stored enum. It used to render
       // "epee" and "in-progress" straight from the event, which is data
@@ -73,7 +81,7 @@ describe('home-page', () => {
       expect(row.textContent).toContain('Épée');
       expect(row.textContent).toContain('in progress');
       expect(row.textContent).not.toContain('epee');
-      expect(sr.querySelector('#empty-msg').hidden).toBe(true);
+      expect(q(el, '#empty-msg').hidden).toBe(true);
     });
   });
 
@@ -84,7 +92,7 @@ describe('home-page', () => {
     });
 
     await settled(() => {
-      const row = el.shadowRoot.querySelector('swipe-row');
+      const row = q(el, 'swipe-row');
       expect(row.querySelector('img')).toBeNull();
       expect(row.textContent).toContain('<img src=x onerror=alert(1)>');
     });
@@ -97,20 +105,20 @@ describe('home-page', () => {
   describe('deleting a bout from the list', () => {
     it('tapping the delete action soft-deletes the bout and removes its row', async () => {
       await dispatch('bout:created', { boutId: 'b1', weapon: 'foil', participants: {} });
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b1"]')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row[data-id="b1"]')).toBeTruthy());
 
-      el.shadowRoot.querySelector('swipe-row[data-id="b1"]').querySelector('[slot="action"]').click();
+      q(el, 'swipe-row[data-id="b1"]').querySelector('[slot="action"]').click();
 
       await settled(() => expect(getState().bouts.b1.deleted).toBe(true));
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b1"]')).toBeNull());
+      await settled(() => expect(q(el, 'swipe-row[data-id="b1"]')).toBeNull());
     });
 
     it('does not bubble into the row\'s own open-bout click handler', async () => {
       await dispatch('bout:created', { boutId: 'b1b', weapon: 'foil', participants: {} });
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b1b"]')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row[data-id="b1b"]')).toBeTruthy());
       history.replaceState({}, '', '/');
 
-      el.shadowRoot.querySelector('swipe-row[data-id="b1b"]').querySelector('[slot="action"]').click();
+      q(el, 'swipe-row[data-id="b1b"]').querySelector('[slot="action"]').click();
       await settled(() => expect(getState().bouts.b1b.deleted).toBe(true));
 
       expect(location.pathname).toBe('/');
@@ -118,22 +126,22 @@ describe('home-page', () => {
 
     it('Undo on the resulting toast restores the bout', async () => {
       await dispatch('bout:created', { boutId: 'b2', weapon: 'foil', participants: {} });
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b2"]')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row[data-id="b2"]')).toBeTruthy());
 
-      el.shadowRoot.querySelector('swipe-row[data-id="b2"]').querySelector('[slot="action"]').click();
+      q(el, 'swipe-row[data-id="b2"]').querySelector('[slot="action"]').click();
       await settled(() => expect(getState().bouts.b2.deleted).toBe(true));
 
       await settled(() => expect(document.querySelector('.socle-toast-btn')).toBeTruthy());
       document.querySelector('.socle-toast-btn').click();
 
       await settled(() => expect(getState().bouts.b2.deleted).toBe(false));
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row[data-id="b2"]')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row[data-id="b2"]')).toBeTruthy());
     });
   });
 
   describe('identifying a bout in the list', () => {
     const at = (y, mo, d, h, mi) => new Date(y, mo, d, h, mi).getTime();
-    const row = () => el.shadowRoot.querySelector('swipe-row');
+    const row = () => q(el, 'swipe-row');
 
     it('titles an unnamed bout by when it started', async () => {
       await dispatch('bout:created', { boutId: 'n1', weapon: 'foil', participants: {} }, at(2026, 9, 27, 14, 32));
@@ -188,7 +196,7 @@ describe('home-page', () => {
       await dispatch('bout:created', { boutId: 'o1', weapon: 'foil', participants: {} });
       await flush();
 
-      await tapRow(el.shadowRoot.querySelector('swipe-row'));
+      await tapRow(q(el, 'swipe-row'));
 
       await settled(() => expect(location.pathname).toBe('/bout/o1/capture'));
     });
@@ -199,7 +207,7 @@ describe('home-page', () => {
       await flush();
       history.replaceState({}, '', '/');
 
-      await tapRow(el.shadowRoot.querySelector('swipe-row'));
+      await tapRow(q(el, 'swipe-row'));
 
       expect(location.pathname).toBe('/');
     });
@@ -214,29 +222,29 @@ describe('home-page', () => {
 
       it('opens a bout on Enter', async () => {
         await dispatch('bout:created', { boutId: 'k1', weapon: 'foil', participants: {} });
-        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+        await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
 
-        await press(el.shadowRoot.querySelector('swipe-row'), 'Enter');
+        await press(q(el, 'swipe-row'), 'Enter');
 
         expect(location.pathname).toBe('/bout/k1/capture');
       });
 
       it('opens a bout on Space, the other activation key', async () => {
         await dispatch('bout:created', { boutId: 'k2', weapon: 'foil', participants: {} });
-        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+        await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
 
-        await press(el.shadowRoot.querySelector('swipe-row'), ' ');
+        await press(q(el, 'swipe-row'), ' ');
 
         expect(location.pathname).toBe('/bout/k2/capture');
       });
 
       it('ignores keys that are not activations, so arrowing through the list is safe', async () => {
         await dispatch('bout:created', { boutId: 'k3', weapon: 'foil', participants: {} });
-        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+        await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
         history.replaceState({}, '', '/');
 
-        await press(el.shadowRoot.querySelector('swipe-row'), 'ArrowDown');
-        await press(el.shadowRoot.querySelector('swipe-row'), 'Tab');
+        await press(q(el, 'swipe-row'), 'ArrowDown');
+        await press(q(el, 'swipe-row'), 'Tab');
 
         expect(location.pathname).toBe('/');
       });
@@ -244,10 +252,10 @@ describe('home-page', () => {
       it('will not open a finished bout, matching the click behaviour', async () => {
         await dispatch('bout:created', { boutId: 'k4', weapon: 'foil', participants: {} });
         await dispatch('bout:completed', { boutId: 'k4' });
-        await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+        await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
         history.replaceState({}, '', '/');
 
-        await press(el.shadowRoot.querySelector('swipe-row'), 'Enter');
+        await press(q(el, 'swipe-row'), 'Enter');
 
         expect(location.pathname).toBe('/');
       });
@@ -255,10 +263,10 @@ describe('home-page', () => {
   });
 
   describe('choosing a format for a new bout', () => {
-    const chip = id => el.shadowRoot.querySelector(`[data-format-preset="${id}"]`);
-    const customFields = () => el.shadowRoot.querySelector('#custom-format-fields');
+    const chip = id => q(el, `[data-format-preset="${id}"]`);
+    const customFields = () => q(el, '#custom-format-fields');
 
-    beforeEach(() => el.shadowRoot.querySelector('#new-bout-btn').click());
+    beforeEach(() => q(el, '#new-bout-btn').click());
 
     it('reveals the custom fields only for the Custom preset', () => {
       expect(customFields().hidden).toBe(true);
@@ -273,7 +281,7 @@ describe('home-page', () => {
     it('marks the chosen preset pressed, and only that one', () => {
       chip('pool').click();
 
-      const pressed = [...el.shadowRoot.querySelectorAll('[data-format-preset]')]
+      const pressed = [...qa(el, '[data-format-preset]')]
         .filter(b => b.getAttribute('aria-pressed') === 'true')
         .map(b => b.dataset.formatPreset);
       expect(pressed).toEqual(['pool']);
@@ -281,7 +289,7 @@ describe('home-page', () => {
 
     it('applies a preset format to the bout it creates', async () => {
       chip('pool').click();
-      el.shadowRoot.querySelector('#start-btn').click();
+      q(el, '#start-btn').click();
       await settled(() => expect(Object.values(getState().bouts ?? {})).toHaveLength(1));
 
       const [bout] = Object.values(getState().bouts);
@@ -290,11 +298,11 @@ describe('home-page', () => {
 
     it('uses the numbers typed into the custom fields', async () => {
       chip('custom').click();
-      el.shadowRoot.querySelector('#custom-target-score-input').value = '10';
-      el.shadowRoot.querySelector('#custom-period-length-input').value = '240';
-      el.shadowRoot.querySelector('#custom-period-count-input').value = '2';
+      q(el, '#custom-target-score-input').value = '10';
+      q(el, '#custom-period-length-input').value = '240';
+      q(el, '#custom-period-count-input').value = '2';
 
-      el.shadowRoot.querySelector('#start-btn').click();
+      q(el, '#start-btn').click();
       await settled(() => expect(Object.values(getState().bouts ?? {})).toHaveLength(1));
 
       const [bout] = Object.values(getState().bouts);
@@ -305,11 +313,11 @@ describe('home-page', () => {
       // These are free-text inputs, so '', 'abc' and '0' all reach here. A
       // periodCount of 0 would be a bout that can never be refereed.
       chip('custom').click();
-      el.shadowRoot.querySelector('#custom-target-score-input').value = '';
-      el.shadowRoot.querySelector('#custom-period-length-input').value = 'abc';
-      el.shadowRoot.querySelector('#custom-period-count-input').value = '0';
+      q(el, '#custom-target-score-input').value = '';
+      q(el, '#custom-period-length-input').value = 'abc';
+      q(el, '#custom-period-count-input').value = '0';
 
-      el.shadowRoot.querySelector('#start-btn').click();
+      q(el, '#start-btn').click();
       await settled(() => expect(Object.values(getState().bouts ?? {})).toHaveLength(1));
 
       const [bout] = Object.values(getState().bouts);
@@ -318,13 +326,13 @@ describe('home-page', () => {
   });
 
   describe('labelling a bout with nothing to label it by', () => {
-    const names = () => el.shadowRoot.querySelector('swipe-row .names').textContent;
+    const names = () => q(el, 'swipe-row .names').textContent;
 
     it('falls back to "Bout" when there is no usable creation time', async () => {
       // Reachable from an imported file: createdAt is whatever was in the
       // event. Without the guard this rendered "NaN NaN NaN:NaN".
       await dispatch('bout:created', { boutId: 'nb1', weapon: 'foil', participants: {} }, Number.NaN);
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
 
       expect(names()).toBe('Bout');
     });
@@ -333,16 +341,16 @@ describe('home-page', () => {
       await dispatch('bout:created', {
         boutId: 'nb2', weapon: 'foil', participants: { B: { label: 'Bob' } },
       });
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
 
       expect(names()).toBe('Green vs Bob');
     });
 
     it('shows 0–0 for a bout whose score has not been touched yet', async () => {
       await dispatch('bout:created', { boutId: 'nb3', weapon: 'foil', participants: {} });
-      await settled(() => expect(el.shadowRoot.querySelector('swipe-row')).toBeTruthy());
+      await settled(() => expect(q(el, 'swipe-row')).toBeTruthy());
 
-      const row = el.shadowRoot.querySelector('swipe-row');
+      const row = q(el, 'swipe-row');
       expect(row.querySelector('.side-a').textContent).toBe('0');
       expect(row.querySelector('.side-b').textContent).toBe('0');
     });

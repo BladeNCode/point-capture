@@ -54,11 +54,12 @@ describe('sharedReducer (fencing-shared/schema/reducer.js)', () => {
     });
   });
 
-  describe('touch:scored — score sanitization at the import trust boundary', () => {
-    // Events reach the reducer from imported bout files (doc 09 UC4), so a
-    // payload score is untrusted input the same way a participant label is.
-    // Both the bout total and the touch's own copy must come out as plain
-    // non-negative integers, since consumers interpolate them into HTML.
+  describe('touch:scored — the payload\'s score is never trusted', () => {
+    // Events reach the reducer from imported bout files, so a payload score is
+    // untrusted input the same way a participant label is. Scores are now
+    // derived by counting touches, so whatever the payload claims — hostile,
+    // malformed or merely wrong — the bout and the touch both read the count.
+    // Plain integers either way, since consumers interpolate them into HTML.
     const scoreFromPayload = payloadScore => {
       let state = reducer({}, evt('bout:created', { boutId: 'b1', weapon: 'foil', participants: {} }));
       state = reducer(state, evt('touch:scored', {
@@ -67,24 +68,22 @@ describe('sharedReducer (fencing-shared/schema/reducer.js)', () => {
       return { bout: state.bouts.b1.scoreAfter, touch: state.touchesByBout.b1[0].scoreAfter };
     };
 
-    it('strips an injected HTML string down to a number', () => {
+    it('an injected HTML string never reaches state', () => {
       const { bout, touch } = scoreFromPayload({ A: '<img src=x onerror=alert(1)>', B: 0 });
-      expect(bout).toEqual({ A: 0, B: 0 });
-      expect(touch).toEqual({ A: 0, B: 0 });
+      expect(bout).toEqual({ A: 1, B: 0 });
+      expect(touch).toEqual({ A: 1, B: 0 });
     });
 
-    it('rejects negative, fractional and non-numeric scores', () => {
-      expect(scoreFromPayload({ A: -5, B: 2.7 }).bout).toEqual({ A: 0, B: 2 });
-      expect(scoreFromPayload({ A: null, B: undefined }).bout).toEqual({ A: 0, B: 0 });
-      expect(scoreFromPayload({ A: NaN, B: Infinity }).bout).toEqual({ A: 0, B: 0 });
+    it('negative, fractional, non-numeric and missing claims all read as the count', () => {
+      for (const claim of [{ A: -5, B: 2.7 }, { A: null, B: undefined }, { A: NaN, B: Infinity }, undefined]) {
+        expect(scoreFromPayload(claim).bout).toEqual({ A: 1, B: 0 });
+      }
     });
 
-    it('leaves a legitimate numeric score untouched', () => {
-      expect(scoreFromPayload({ A: 7, B: 12 }).bout).toEqual({ A: 7, B: 12 });
-    });
-
-    it('survives a missing scoreAfter entirely', () => {
-      expect(scoreFromPayload(undefined).bout).toEqual({ A: 0, B: 0 });
+    it('a plausible but wrong claim is ignored too', () => {
+      // The case that matters most: nothing about 7–12 looks hostile, and it
+      // used to go straight onto the board.
+      expect(scoreFromPayload({ A: 7, B: 12 }).bout).toEqual({ A: 1, B: 0 });
     });
   });
 

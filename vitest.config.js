@@ -18,7 +18,9 @@ export default defineConfig({
     // app/shared/** is the symlinked shared repo: its tests ship with the
     // components and run against *this* app's Socle version, which is how
     // library drift gets caught at the consumer.
-    include: ['tests/unit/**/*.test.js', '_lib/**/*.test.js', 'app/shared/**/*.test.js'],
+    // app/components/**: each UI component's test sits beside it, per the
+    // /component convention.
+    include: ['tests/unit/**/*.test.js', '_lib/**/*.test.js', 'app/shared/**/*.test.js', 'app/components/**/*.test.js'],
     environment: 'node',
     // Socle's setup first (fake-indexeddb), then our string registration — see
     // tests/setup-strings.js for why that is global rather than per-file.

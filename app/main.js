@@ -1,5 +1,5 @@
-import { initTheme } from '../_lib/core/theme/theme.js';
 import './strings.js';
+import { initTheme } from '../_lib/core/theme/theme.js';
 import { setLocale, getLocale } from '../_lib/core/strings.js';
 import { boot } from '../_lib/core/store/store.js';
 import { reducer } from './store/reducer.js';
@@ -17,6 +17,10 @@ import './pages/not-found-page.js';
 
 initTheme();
 setLocale(getLocale());
+// index.html ships lang="en". The active locale has to reach the document, or
+// the browser hyphenates, picks fonts for, and CSS-uppercases every other
+// language by English rules.
+document.documentElement.lang = getLocale();
 
 await boot({ dbName: DB_NAME, reducer });
 

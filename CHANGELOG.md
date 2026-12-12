@@ -6,6 +6,28 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.5.0] — 2026-12-12
+
+### Added
+- Correcting the log now works like deleting a bout: swipe a row to reveal its action, tap it to void the touch or withdraw the card, and Undo from the toast. Replaces the confirmation dialog. Withdrawing a red card also takes back its point, and Undo restores both.
+- Two new shared events, `touch:reinstated` and `card:reinstated`, record an Undo as a compensating event — the log keeps that a correction was made and then reversed.
+- A reload or crash no longer stops a running clock: if it was running and the page was gone for up to 30 seconds, it comes back running with the gap taken off. A stopped clock always comes back stopped.
+- The "page not found" screen now links back to the bout list.
+
+### Changed
+- A red card's row in the log now reads like any other card ("Green — 🟥 red card").
+- Scores are always counted from the surviving touches. A touch's own claimed score is kept in the log as evidence but never trusted, so an imported or hand-edited file cannot put a wrong score on the board.
+- The capture screen is now a shared component (`<bout-capture>` in fencing-shared), ready for the other fencing apps; the rules for what each act writes (a red card's point, a double, a withdrawal) live in shared, tested commands.
+- The capture screen's fixed colours now belong to the shared components rather than this app's theme. No visible change.
+- Every user-visible string is translatable, ready for French and Catalan; the page's language attribute follows the active locale.
+- Corrections and deletions are recorded with stable reason codes instead of English sentences.
+- The back and actions buttons on the capture screen have a larger tap area, with no visible change.
+
+### Fixed
+- In a brand-new bout, the first tap on the clock flooded the fencer halves but did not start the clock.
+- The clock showed the stored weapon value ("EPEE") instead of its name ("Épée").
+- An Undo still showing after leaving the capture screen closed as if it had worked but changed nothing; it is now withdrawn with the screen.
+
 ## [0.4.0] — 2026-12-10
 
 ### Added

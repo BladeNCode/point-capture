@@ -1,9 +1,10 @@
 # Point Capture
 
-Log fencing bout data — from video or in person
+Log fencing bout data — from video or in person.
 
-Scaffolded from Socle 0.16.1 on 2026-09-13.
-Installed modules: core, gestures, sync, app-header, modal-dialog, toast
+Built on Socle (see `_lib/lib-version.json` for the version and installed
+modules). Shares its domain code with the other bladencode fencing apps
+through the `app/shared` submodule (`fencing-shared`).
 
 ---
 
@@ -53,8 +54,10 @@ all personas and across the other fencing apps.
    simultaneous épée touches.
 4. **Card a fencer** — rack, swipe the full-screen picker, apply. A red also
    awards the opponent a point.
-5. **Correct the record** — open the log deck, swipe a row left to void a
-   touch or withdraw a card.
+5. **Correct the record** — open the log deck, swipe a row to reveal its
+   action, tap it to void the touch or withdraw the card; Undo is in the
+   toast. The same pattern as deleting a bout. **Swipe only, by decision** —
+   the live screen's attention belongs to the clock and the score.
 6. **End the bout** — from the deck, with confirmation. The score is settled
    and the log stays defensible.
 7. **Share or receive a bout** — after the fact, possibly to another fencing
@@ -62,40 +65,67 @@ all personas and across the other fencing apps.
 8. **Review it** — visualisation that makes a bout genuinely understandable is
    a key intended output. Not yet built.
 
-### Data model
+### Known issues
 
-Ten event types, append-only, replayed in full on boot.
+- **A tie at full time opens the wrong sheet.** The toast asks for priority,
+  then the bout-actions sheet opens — which holds only the clock-sound
+  settings since the priority controls were removed. Resolved when priority
+  is rebuilt; do not patch around it.
+
+---
+
+## Data model
+
+Event types are append-only and replayed in full on boot.
 `app/shared/vocabulary/events.js` is the authoritative list; **changes are
 additive only** — renaming a type orphans every past event, and repurposing
 one silently reinterprets history.
 
-`bout:created` · `touch:scored` · `touch:voided` · `card:issued` ·
-`card:revoked` · `clock:updated` · `priority:assigned` · `timeout:called` ·
-`bout:completed` · `bout:deleted`
+`bout:created` · `bout:completed` · `bout:deleted` · `bout:restored` ·
+`touch:scored` · `touch:voided` · `touch:reinstated` · `card:issued` ·
+`card:revoked` · `card:reinstated` ·
+`timeout:called` · `priority:assigned` · `clock:updated`
 
-The fold produces one aggregate per bout:
-`{ bout, touches, officiating, clock }`.
+Three layers in `app/shared`, each with a different job:
+
+- **`vocabulary/`** — the protocol: event types (`events.js`) and `reason`
+  codes for compensating events (`reasons.js`). Imports nothing.
+- **`schema/bout.js`** — how events *fold* into one aggregate per bout:
+  `{ bout, touches, officiating, clock }`.
+- **`schema/commands.js`** — which events an *act* produces (score, double,
+  card, withdraw, void, complete, clock). Pure; nothing is dispatched there.
+  Any capture UI must go through these so the rules cannot drift.
 
 Rules the data encodes:
 
-- **Scores are derived**, never trusted incrementally — recomputed from
-  surviving touches on every void.
+- **Scores are always derived** — counted from the surviving valid touches on
+  every touch, void and reinstatement. A `touch:scored` still carries
+  `scoreAfter` (what the capturing device showed) as evidence in the stored
+  event, but the fold never reads it, so a wrong or hostile claim cannot
+  reach the board. A touch for neither side scores for nobody.
 - **Nothing is deleted.** Voids and revocations are compensating events;
-  `bout:deleted` is a soft flag.
+  `bout:deleted` is a soft flag and `bout:restored` reverses it. Undo is
+  itself a compensating event (`touch:reinstated`, `card:reinstated`), so
+  the log keeps that a correction was made and then reversed.
 - **Simultaneous touches share a `pairId`** and are scored atomically, so
   neither reads as having arrived first.
 - **A red card's point is a real `touch:scored`**, linked by
-  `awardedByCardId` — not a special case in the reducer.
-- **Anything referenceable carries a caller-supplied id**, because the store's
-  event id does not exist at dispatch time.
+  `awardedByCardId` — not a special case in the fold.
+- **Anything referenceable carries a caller-supplied id** (`schema/ids.js`),
+  because the store's event id does not exist at dispatch time.
+- **Reasons are codes, not prose.** Older events carry English sentences;
+  treat an unrecognised reason as opaque text, never reject it.
 - **An unknown event type is stored, re-shared and ignored** — never
   rejected. This is what lets the apps ship independently.
 - **`valid: false` is the referee's own call** for off-target. It needs no
   separate concept.
 - **No access control lives in the data.** Anyone holding a bout can modify
   it.
+- **Device-local data never enters the event log.** Self-tags live in their
+  own IndexedDB database (`app/store/local-tags.js`); clock-sound preferences
+  in localStorage (`app/store/sound-prefs.js`). Neither can be exported.
 
-#### Planned additions
+### Planned additions
 
 - **Actions belong in the data object**, to be added before the UI captures
   them: the action on a touch, and eventually actions that never land. Adding
@@ -104,24 +134,100 @@ Rules the data encodes:
   what the fencer was attempting. Valuable for training, not yet.
 - **P-cards need handling, via a second dimension.** Passivity cards are
   separate from disciplinary cards under FIE rules: a fencer can hold both a
-  yellow and a P-yellow, and they do not accumulate together. The current
-  `cardType` is `yellow`/`red`/`black` only and cannot express this.
-  **Decided:** keep `cardType` and add
-  `cardClass: 'disciplinary' | 'passivity'`, rather than inventing
-  `p-yellow`-style types. That models the actual rule instead of encoding it
-  in string prefixes, and lets an analyst ask "how many reds?" per class.
-  `cardCounts` is derived, so reshaping it costs nothing stored.
+  yellow and a P-yellow, and they do not accumulate together. **Decided:**
+  keep `cardType` and add `cardClass: 'disciplinary' | 'passivity'`, rather
+  than inventing `p-yellow`-style types. `cardCounts` is derived, so
+  reshaping it costs nothing stored.
+- **Priority** is coming back as a control (`priority:assigned` already
+  exists in the data).
+- **One device per bout, in Pret Compet.** A referee picks a bout to judge,
+  which blocks it for other devices until that device releases it (with an
+  organiser override for a device that disappears — doc 03). The lock is
+  coordination in Pret Compet's hub, **not data**: it never appears in a
+  bout's events, consistent with "no access control lives in the data".
+  So concurrent writers to one bout are not a design case; sequential ones
+  (take-over, the Analyst, imports) are.
+- **A score baseline event.** Because scores are always counted, a bout that
+  genuinely starts mid-way — a referee taking over from a failed device
+  without its log, an Observer joining late — needs an explicit "the board
+  read 7–5 here" event to count from. Add it with the first flow that needs
+  it; until then every bout starts at 0–0 with every touch recorded.
 - Body location, piste location and context tags exist as preset field names
   but not as events. Whether they extend `touch:scored` or arrive as separate
   enrichment events is undecided, as is whether `officiating` should keep
   bundling cards with timeouts — an FIE rules review would inform that.
 
-### Constraints
+---
+
+## Architecture
+
+### Components — the app is being built from them
+
+Everything is a Web Component extending `AppElement`. Three tiers:
+
+- **Page** (`app/pages/`) — one per route. Reads the store, passes data into
+  UI components, dispatches what they emit, navigates. Wiring only; must
+  contain a `<main>` landmark.
+- **UI** — properties in, events out (`{ bubbles: true, composed: true }`),
+  **zero store knowledge**, testable with no store at all. Shared ones live
+  in `app/shared/capture/`; app-only ones in `app/components/<name>/`.
+- **Service** — invisible lifecycle elements (`<sw-manager>`).
+
+The capture screen is **`<bout-capture>`**, in `app/shared/capture/` because
+all three fencing apps will host it. It is far from finished — much of the
+capture functionality is still to come — and new capture features belong
+there (or in a sub-component beside it), not in `capture-page`. Its public
+interface is documented at the top of the file. `capture-page` only feeds it
+one bout's slices and writes its `bout-events` through a single serial queue,
+so each act's events stay contiguous and a failed write stops its own batch
+without stopping later ones.
+
+More of the UI will become components as it grows. When adding UI, prefer a
+new UI component with a documented properties/events interface over growing
+a page. Put it in `app/shared/` only if another fencing app will need it.
+
+### Translation
+
+**Everything user-visible goes through `t()`** — including aria-labels and
+toast text. English ships today; **French and Catalan are next, and more
+languages may follow.** Do not translate yet — keep everything translatable.
+
+- `app/strings.js` registers the shared table (`app/shared/strings/en.js`)
+  then the app's own. It must be the **first import** in `app/main.js`.
+- Strings the shared components use live in the shared table; strings only
+  app pages use live in `app/strings.js`.
+- **One key per sentence**, never fragments glued together — word order is
+  not universal.
+- **Never case-transform a translated string** (`toLowerCase()`); use a
+  separate key (`card.red.name` / `card.red.inline`).
+- **Never render a stored enum raw** — `weapon.*`, `status.*`, `side.*` map
+  data to display text.
+- Call `t('literal.key')` directly, not through a wrapper: the string tests
+  find keys by scanning for `t('...')`, and a wrapper hides them.
+- Plurals: one/other is enough for en/fr/ca. A language that needs more
+  forms needs `Intl.PluralRules` — see the note at the end of `app/strings.js`.
+- `main.js` sets `<html lang>` from the active locale.
+
+### Accessibility — cheap wins only
+
+This is a phone-only refereeing tool, used by sight. **Screen-reader support
+is not required.** Apply `/a11y` Tier 1 where it is cheap — touch targets
+(`--touch-target`, 40px; hit areas may be larger than the visible control),
+keyboard reachability, reduced motion, contrast that reads across a hall,
+colour never the only signal. Skip Tier 2 ARIA work and visible tooltips on
+icon-only controls. Existing aria-labels stay, and stay translatable.
+
+---
+
+## Constraints
 
 - **Operated by feel.** The halves fill the screen; there is no small target
   to locate. The referee's attention is on the fencers.
 - **State readable across the piste.** A running clock floods every surface
   violet — green and red are the fencers, yellow/red/black are cards.
+- **Capture colours are fixed.** They live in `app/shared/capture/palette.js`,
+  are applied by the components themselves, and do not change with theme or
+  host app. App theme colours (`index.html`) do not reach the capture field.
 - **Layout never shifts.** Period-button slots stay reserved so the clock does
   not move as controls appear.
 - **Dangerous actions out of thumb reach.** Ending a bout lives in the deck;
@@ -132,264 +238,176 @@ Rules the data encodes:
 - **Haptics are never information.** `navigator.vibrate` is a silent no-op on
   Firefox for Android, so every pulse is backed by a visible change and a
   sound.
-- **No patches in `_lib/`** — upstream to Socle instead.
+- **No patches in `_lib/`** — fix it upstream in Socle instead.
 - **No formatter.** ESLint runs on correctness rules only; the hand-aligned
   string tables and comment blocks are deliberate.
 
-### Common mistakes
+## Common mistakes
 
 - **Assuming `Date.now()` ordering is reliable.** An awaited IDB round-trip
   can finish inside the same millisecond, so two sequential dispatches can
   share a timestamp. Pair on ids, never on order — this caused a real bug
   where a red card and its point rendered as two rows.
-- **Reading a column of scores as a tally.** A voided row's score is a frozen
-  snapshot from when it was voided. *Open question:* a better presentation
-  might show both the original and the correction, since `touch:voided` is
-  already its own event.
+- **Dispatching from a UI component.** UI components emit; pages dispatch.
+  Capture acts go through `schema/commands.js`.
+- **Reading a column of scores as a tally.** A voided row's stored score is a
+  frozen snapshot from when it was voided, which is why the log shows no
+  score on voided rows.
 - **Treating the shared reducer's flat `state.bouts` shape as universal.**
   That is this app's placement; a competition app holds bouts under pools and
   brackets, and should import `applyBoutEvent` and place the result itself.
-- **Case-transforming a translated string.** `name.toLowerCase()` is wrong in
-  any language that capitalises nouns.
-- **Forgetting scores are derived.** Full replay is cheap for one bout; the
-  competition app will need to revisit this at scale.
-
----
-
-## Stack
-
-- Vanilla JS, CSS, HTML — no runtime dependencies
-- Web Components (`AppElement` base class from `_lib/`)
-- IndexedDB via `_lib/core/idb/` — append-only event log
-- History API router from `_lib/core/router/`
-- Service worker with offline-first caching
-- Accent colour: `#E8824A` — change via `--color-accent` in `_lib/core/styles/tokens.css`
-- Target browsers: Firefox and Android Chrome. iOS Safari is not supported — direct users to install Firefox.
+- **Testing through a shadow root you can't see.** `capture-page` →
+  `<bout-capture>` → `<bout-log>` / `<clock-sound-settings>` are nested
+  shadow roots. Synthetic pointer events in tests need `composed: true`, as
+  real ones are.
+- **Reading `scoreAfter` off the event payload.** It is the capturing
+  device's claim, kept as evidence; the score is the fold's count.
+- **Forgetting the cost of counting.** Every touch recounts its bout and every
+  boot replays the whole log. Cheap for one bout; the competition app will
+  need to revisit this at scale.
 
 ---
 
 ## Project structure
 
 ```
-_lib/            ← library code — never edit directly. Run `npx socle update` to upgrade.
+_lib/                ← Socle. Never edit — `npx socle update` replaces it.
 app/
-  components/    ← your Web Components
-  pages/         ← your page components (one per route)
-  store/         ← your store actions and reducer
-  strings.js     ← English string defaults (must be first import in main.js)
-  main.js        ← app entry point
+  main.js            ← entry: strings first, then boot, router, routes
+  strings.js         ← string registration (shared table, then app table)
+  pages/             ← one Page component per route (wiring only)
+  components/<name>/ ← app-only UI components, each with its .test.js
+  store/             ← reducer composition, presets, device-local storage
+  shared/            ← git submodule: fencing-shared (its own repo)
+    vocabulary/      ← event types and reason codes (the protocol)
+    schema/          ← fold, commands, ids (pure, no Socle)
+    capture/         ← shared UI components, incl. <bout-capture>
+    strings/en.js    ← English for everything in shared
 tests/
-  unit/          ← Vitest unit tests
-  e2e/           ← Playwright E2E tests
-utils/
-  build.js       ← edit if custom build behaviour needed
-index.html
-manifest.json
-dist/            ← generated by build, never commit
+  unit/              ← Vitest
+  e2e/               ← Playwright
+utils/build.js       ← written by `npx socle update`
+index.html           ← app theme tokens (not capture colours)
+planning/            ← local design notes, NOT in git
 ```
 
+`planning/` is local only. Code comments that cite "doc 01", "doc 09" and so
+on refer to it; treat CLAUDE.md as the current record where they disagree —
+some of planning predates the submodule (it still describes a `_lib/fencing`
+symlink).
+
+## The shared submodule
+
+`app/shared` is `fencing-shared`, a separate git repo
+(`app/shared/README.md`). Changes there are committed **in that repo first**,
+then the submodule pointer is bumped here (`chore: bump the shared
+submodule — …`). Its `boundaries.test.js` enforces that `vocabulary/` imports
+nothing and `schema/` never imports Socle. Its `capture/` tests run inside
+this app (they need Socle and a DOM), via the `app/shared/**/*.test.js`
+glob in `vitest.config.js`.
+
 ---
+
+## Stack
+
+- Vanilla JS, CSS, HTML — no runtime dependencies
+- Web Components (`AppElement` from `_lib/core/app-element.js`)
+- IndexedDB via `_lib/core/idb/` — append-only event log
+- History API router from `_lib/core/router/`
+- Service worker with offline-first caching
+- Target browsers: Firefox and Android Chrome. iOS Safari is not supported.
+
+## Rules
+
+- Style values come from `_lib/core/styles/tokens.css` or the app theme in
+  `index.html`. The capture screen's fixed colours come from
+  `app/shared/capture/palette.js`; translucent inks a component needs are
+  named once as custom properties on its `:host`.
+- State flows one way: page reads store → UI component → event → page
+  dispatches → store.
+- No full re-renders after mount — targeted DOM updates. Lists are keyed
+  (`<bout-list>`); the bout log rebuilds its list only, by design.
+- CSS logical properties throughout (`margin-inline-start`, not `margin-left`)
+- Fixed-position elements use `calc(var(--space-N) + var(--safe-area-top/bottom))` on the inset edge
+- All custom events use `{ bubbles: true, composed: true }`
+- Every new feature passes `/test`, `/a11y` (cheap Tier 1 only — see above),
+  `/review`, and `/docs` before `/commit`
+
+## Store
+
+```js
+import { dispatch, setState, getState } from '../../_lib/core/store/store.js';
+
+dispatch('bout:created', { boutId, weapon });   // persisted, reduced, notified
+setState('updateAvailable', true);              // ephemeral, not persisted
+
+// In a component: auto-unsubscribed on disconnect
+this.watch('bouts', bouts => { ... });
+this.listen(el, 'click', handler);
+```
 
 ## Commands
 
 ```bash
 npm run build        # build to dist/
-npm run dev          # build + serve at http://localhost:3000
-npm run dev:https    # build + serve at https://localhost:3000 (required for SW on mobile)
-npm test             # Vitest unit tests (single run)
+npm run dev          # build + serve at http://localhost:3003
+npm run dev:https    # build + serve over HTTPS on the LAN, port 3003 (needs certs: `npx socle cert`)
+npm test             # eslint + Vitest + Playwright — the full gate
+npm run test:unit    # Vitest only
 npm run test:watch   # Vitest in watch mode
-npm run test:e2e     # Playwright E2E tests
+npm run test:e2e     # Playwright only
+npm run lint         # ESLint only
 ```
-
----
-
-## Rules
-
-- All style values come from `_lib/core/styles/tokens.css` — no hardcoded colours, spacing, or sizes
-- State flows one way: action → store → IDB → component
-- No full re-renders after initial mount — targeted DOM updates only
-- CSS logical properties throughout (`margin-inline-start`, not `margin-left`)
-- Fixed-position elements use `calc(var(--space-N) + var(--safe-area-top/bottom))` on the inset edge
-- All custom events must use `{ bubbles: true, composed: true }` — without `composed: true`, events fired inside a shadow root are swallowed and never reach parent listeners
-- Every new feature passes `/test`, `/a11y`, `/review`, and `/docs` before `/commit`
-
----
-
-## Components
-
-Three tiers:
-
-- **Page** — one per route, owns layout, subscribes to store slices. Must contain a `<main>` landmark element.
-- **UI** — reusable widgets, receive data via properties, emit events upward, zero store knowledge. Must be testable in isolation with no store dependency.
-- **Service** — invisible elements (`<sw-manager>`, `<db-init>`), manage lifecycle, never render.
-
-All components extend `AppElement`. Override `template()` to return an HTML string (called once on connect). Use `subscribe()` / `unsubscribe()` for event listeners and store bindings.
-
-```js
-import { AppElement } from '../../_lib/core/app-element.js';
-
-class MyWidget extends AppElement {
-  template() {
-    return `
-      <style>:host { display: block; }</style>
-      <p class="label"></p>
-    `;
-  }
-
-  subscribe() {
-    this._label = this.shadowRoot.querySelector('.label');
-    // set up listeners and store subscriptions here
-  }
-
-  unsubscribe() {
-    // clean up listeners here
-  }
-}
-
-customElements.define('my-widget', MyWidget);
-```
-
----
-
-## Store
-
-```js
-import { dispatch, subscribe, unsubscribe, setState, getState } from '../../_lib/core/store/store.js';
-
-// Write a domain event (persisted to IDB, runs reducer, notifies subscribers)
-dispatch('GOAL_ADDED', { id, title });
-
-// Ephemeral runtime state (not persisted, notifies subscribers)
-setState('updateAvailable', true);
-
-// Subscribe — called immediately with current value, then on every change
-subscribe('goals', this._onGoals = goals => this._renderGoals(goals));
-
-// Unsubscribe — always clean up in unsubscribe()
-unsubscribe('goals', this._onGoals);
-```
-
----
 
 ## Testing
 
-Unit tests live in `tests/unit/`. Co-located `*.test.js` files exist in `_lib/` — read them as examples of correct test patterns.
+- Unit tests live in `tests/unit/`; UI components keep theirs beside them
+  (`app/components/<name>/<name>.test.js`, `app/shared/capture/*.test.js`).
+- Add `// @vitest-environment happy-dom` only when a test needs the DOM.
+- `fake-indexeddb` is loaded globally — never mock IDB.
+- `tests/setup-strings.js` registers every string for every test file.
+- Gesture components need, at module scope:
+  `HTMLElement.prototype.setPointerCapture = () => {};` (and `release…`).
+- Store callbacks are async after `dispatch()` — wait on the postcondition
+  with `vi.waitFor`, never on a fixed delay.
 
-**Environments:**
-- Add `// @vitest-environment happy-dom` only when the test needs `document`, `customElements`, or Shadow DOM
-- Pure store/IDB tests run in Node — no happy-dom annotation needed
-- `fake-indexeddb` is loaded globally via `_lib/core/test-setup.js` — never mock IDB, run against the real API
-
-**Gesture components** — happy-dom doesn't implement pointer capture. Add at module scope in any test file that mounts a gesture-enabled component:
-```js
-HTMLElement.prototype.setPointerCapture = () => {};
-HTMLElement.prototype.releasePointerCapture = () => {};
-```
-
-**Async DOM assertions** — store callbacks fire asynchronously after `dispatch()`. Use `vi.waitFor` rather than asserting synchronously:
-```js
-await vi.waitFor(() => expect(el.shadowRoot.querySelector('.title').textContent).toBe('Hello'));
-```
-
----
-
-## Dev server and mobile testing
-
-```bash
-npm run dev          # desktop — http://localhost:3000
-npm run dev:https    # mobile — https://localhost:3000 + https://<LAN-IP>:3000
-```
-
-Service workers only register on HTTPS or `localhost`. Always use `dev:https` when testing offline mode or SW behaviour on a real device.
-
-`dev:https` is not included by default. Add it once per project (requires [mkcert](https://github.com/FiloSottile/mkcert)):
-
-```bash
-npx socle cert
-```
-
-This prompts for shared (`~/.socle-certs/`, reused across projects) or project-specific certs, runs `mkcert`, and adds the `dev:https` script to `package.json`. The Android CA install walkthrough runs automatically if you enter a LAN IP.
-
-**Testing offline:**
-1. Start `npm run dev:https`
-2. Visit the HTTPS URL on the device — wait a few seconds for the SW to install and pre-cache all assets
-3. Kill the server (`pkill -f "serve dist"`)
-4. Reload on the device — the app should load fully from cache
-
-Cert files (`*.pem`, `*.key`, `*.crt`) are gitignored — never commit them.
-
----
+Service workers only register on HTTPS or `localhost`; use `dev:https` to
+test offline behaviour on a device. Cert files are gitignored.
 
 ## Workflow
 
-**Before starting a new feature:** run `/scope`
-
-**Building a feature:**
-- `/component <name> <tier>` — scaffold a new Web Component
-- `/migration <version> <description>` — scaffold a schema migration
-
-**After completing a feature:** `/test` → `/a11y` → `/review` → `/docs feature` → `/commit`
-
-**Before shipping:** `/test-pwa` → `/status` → `/docs changelog` → `/commit`
-
-**To upgrade `_lib/`:** `npx socle update`
+- Before a new feature: `/scope`
+- New component: `/component <name> <tier>`
+- After a feature: `/test` → `/a11y` → `/review` → `/docs feature` → `/commit`
+- Before shipping: `/test-pwa` → `/status` → `/docs changelog` → `/commit`
 
 ---
 
 ## Socle is ours, and it is local
 
 Socle is a first-party library, developed in a sibling checkout and
-npm-linked globally, so `npx socle` runs that working copy rather than a
-published package. A library bug is therefore fixable at source rather than
-worked around here. `npm ls -g --depth=0 | grep socle` shows where it is
-linked from.
+npm-linked globally, so `npx socle` runs that working copy. A library bug is
+fixable at source rather than worked around here
+(`npm ls -g --depth=0 | grep socle` shows where it is linked from).
 
-**Check the library's current source before writing up any proposal or bug
-report.** Not a style preference; it cost us twice. Once we drafted a proposal
-offering a `toast.js` fix the library had already superseded with a better one,
-and once we drafted a CLI finding that had been fixed in the release we were
-about to install. Both were caught before sending, and both would have been
-caught instantly by `git log` in that checkout.
+**Check the library's current source and `git log` before writing any
+proposal or bug report** — twice we nearly proposed fixes it had already
+made. Some proposals are declined with better reasoning than ours; for
+example, the declined `app/migrations.js` hook is why `app/store/local-tags.js`
+uses its own database (the full argument is in that file).
 
-Between 2026-10 and 2026-11 this produced Socle 1.4.0 through 1.7.0: the
-`socle/` import specifier, `:where(:host)` on the base sheet, `Gestures.attach`
-tap parity, a checksum-based `_lib/` modification guard, and the CLI no longer
-offering devDependency downgrades. One proposal was declined with better
-reasoning than ours — an `app/migrations.js` hook — because IndexedDB has one
-version integer and two evolving sequences cannot share it; see
-`app/store/local-tags.js` for the full argument and what we did instead.
+Known upstream candidates (reported, check before re-reporting):
+`setLocale()` persists the fallback locale on first boot and never sets
+`<html lang>` (done in `main.js` for now); and replay order is undefined for
+events from one device recorded in the same millisecond — the boot sort's
+tie-break is not a valid comparator — so a red card and its point can replay
+in the opposite order from how they happened.
 
----
+### `npx socle update`
 
-## Updating _lib/
-
-```bash
-npx socle update
-```
-
-Writes exactly these paths and nothing else (confirmed against the CLI):
-`_lib/core/`, `_lib/modules/<installed>`, `_lib/lib-version.json`,
-`_lib/.lib-manifest.json`, `utils/build.js`, and `package.json`
-devDependencies. **Nothing under `app/` is touched** — which is why our
-shared submodule lives at `app/shared` and no longer at `_lib/fencing`.
-
-Two things that are therefore *not* pristine in `_lib/` by design: the CLI
-patches `--color-accent` into `core/styles/tokens.css`, and manifest hashes
-are taken from disk after that rewrite. So `_lib/` holds no app code, but it
-is not byte-identical to the library tarball — don't claim it is.
-
-### `npx socle remove` / `npx socle manage` — was unguarded, fixed in 1.6.1
-
-Before 1.6.1 these would delete a module our shared components import with no
-warning at all, for two independent reasons: the scan matched only the literal
-`_lib/modules/<name>/`, so our alias-form imports were invisible, and
-`readdirSync(recursive: true)` does not descend symlinked directories, so
-nothing under `app/shared` was scanned.
-
-Both fixed upstream. The scan now also matches `socle/modules/<name>/` and
-walks with `statSync`, which follows symlinks. Verified against this layout
-rather than assumed: it finds `shared/capture/match-timer.js` and
-`shared/capture/touch-target.js` as importers of **gestures**.
-
-Only relevant now if you are on an older `_lib/` — then grep `app/shared`
-yourself before removing anything.
+Writes exactly `_lib/core/`, `_lib/modules/<installed>`,
+`_lib/lib-version.json`, `_lib/.lib-manifest.json`, `utils/build.js` and the
+`package.json` devDependencies. **Nothing under `app/` is touched** — which is
+why the shared submodule lives at `app/shared`. `_lib/` is not byte-identical
+to the tarball: the CLI patches `--color-accent` into `tokens.css` and hashes
+after that.
