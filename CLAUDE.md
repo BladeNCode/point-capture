@@ -299,9 +299,12 @@ planning/            ← local design notes, NOT in git
 ```
 
 `planning/` is local only. Code comments that cite "doc 01", "doc 09" and so
-on refer to it; treat CLAUDE.md as the current record where they disagree —
-some of planning predates the submodule (it still describes a `_lib/fencing`
-symlink).
+on refer to it. It was brought up to date on 2026-12-12: each doc opens with
+a dated status note, superseded passages are marked in place rather than
+deleted, and doc 06's "As built" section and doc 09's §0 summarise what
+exists. Where planning and the code disagree, the code wins, then this file.
+**When a build decision overturns a planning doc, add a dated note there**
+— otherwise it drifts again.
 
 ## The shared submodule
 
