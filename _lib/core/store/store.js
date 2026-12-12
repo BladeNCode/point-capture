@@ -5,14 +5,16 @@ let _db = null;
 let _state = {};
 let _reducer = null;
 let _deviceId = null;
+let _lastRecordedAt = 0;
 const _subs = new Map(); // key → Set<callback>
 
 export async function boot({ dbName, version = CURRENT_VERSION, reducer, deviceId = null, migrate }) {
   _reducer = reducer;
   _deviceId = deviceId;
   _db = await openDB(dbName, version, runMigrations);
-  const events = await getAll(_db, 'events');
-  _state = _sortEvents(events).reduce(reducer, {});
+  const events = _sortEvents(await getAll(_db, 'events'));
+  _state = events.reduce(reducer, {});
+  _lastRecordedAt = events.length ? events[events.length - 1].recordedAt : 0;
   if (migrate) {
     try {
       const migratedState = await migrate(_state);
@@ -36,7 +38,7 @@ export async function dispatch(type, payload, occurredAt = Date.now()) {
   const event = {
     id: _uuid(),
     deviceId: _deviceId,
-    recordedAt: Date.now(),
+    recordedAt: _nextRecordedAt(),
     occurredAt,
     type,
     payload,
@@ -93,7 +95,10 @@ export async function deleteBlob(id) {
 
 export async function importEvents(events) {
   if (!_db) throw new Error('Store.importEvents called before Store.boot');
-  for (const event of events) await put(_db, 'events', event);
+  for (const event of events) {
+    await put(_db, 'events', event);
+    if (event.recordedAt > _lastRecordedAt) _lastRecordedAt = event.recordedAt;
+  }
 }
 
 export async function getAllEvents() {
@@ -111,11 +116,23 @@ export function reset() {
   _state = {};
   _reducer = null;
   _deviceId = null;
+  _lastRecordedAt = 0;
   _subs.clear();
 }
 
+// recordedAt is the log ordering key, so it must be unique per device: two events in the
+// same millisecond would otherwise replay in IDB key order, which is a random UUID
+function _nextRecordedAt() {
+  _lastRecordedAt = Math.max(Date.now(), _lastRecordedAt + 1);
+  return _lastRecordedAt;
+}
+
 function _sortEvents(events) {
-  return events.sort((a, b) => a.recordedAt - b.recordedAt || (a.deviceId > b.deviceId ? 1 : -1));
+  return events.sort((a, b) => {
+    const aDevice = a.deviceId ?? '';
+    const bDevice = b.deviceId ?? '';
+    return a.recordedAt - b.recordedAt || (aDevice < bDevice ? -1 : aDevice > bDevice ? 1 : 0);
+  });
 }
 
 function _notify(oldState, newState) {

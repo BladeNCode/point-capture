@@ -117,6 +117,104 @@ describe('dispatch', () => {
   });
 });
 
+describe('replay ordering', () => {
+  function orderReducer(state, event) {
+    return event.type === 'step' ? { ...state, steps: [...(state.steps ?? []), event.payload] } : state;
+  }
+
+  it('replays events dispatched in the same millisecond in dispatch order', async () => {
+    const name = freshName();
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await boot({ dbName: name, reducer: orderReducer });
+    for (const payload of ['a', 'b', 'c', 'd', 'e']) await dispatch('step', payload);
+    const live = getState().steps;
+    Date.now.mockRestore();
+
+    reset();
+    await boot({ dbName: name, reducer: orderReducer });
+    expect(getState().steps).toEqual(live);
+    expect(getState().steps).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('stamps same-millisecond events with strictly increasing recordedAt', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await boot({ dbName: freshName(), reducer: orderReducer });
+    await dispatch('step', 'a');
+    await dispatch('step', 'b');
+    await dispatch('step', 'c');
+    Date.now.mockRestore();
+
+    const stamps = (await getAllEvents()).map(e => e.recordedAt);
+    expect(stamps).toEqual([1_000_000, 1_000_001, 1_000_002]);
+  });
+
+  it('does not reuse a stamp from before a reload', async () => {
+    const name = freshName();
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await boot({ dbName: name, reducer: orderReducer });
+    await dispatch('step', 'a');
+    await dispatch('step', 'b');
+
+    reset();
+    await boot({ dbName: name, reducer: orderReducer });
+    await dispatch('step', 'c');
+    Date.now.mockRestore();
+
+    const events = await getAllEvents();
+    expect(events.map(e => e.payload)).toEqual(['a', 'b', 'c']);
+    expect(new Set(events.map(e => e.recordedAt)).size).toBe(3);
+  });
+
+  it('keeps a real clock advance ahead of the bumped stamps', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await boot({ dbName: freshName(), reducer: orderReducer });
+    await dispatch('step', 'a');
+    await dispatch('step', 'b');
+    Date.now.mockReturnValue(1_000_050);
+    await dispatch('step', 'c');
+    Date.now.mockRestore();
+
+    expect((await getAllEvents()).map(e => e.recordedAt)).toEqual([1_000_000, 1_000_001, 1_000_050]);
+  });
+
+  it('orders events from different devices with an equal recordedAt deterministically', async () => {
+    const name = freshName();
+    await boot({ dbName: name, reducer: orderReducer });
+    await importEvents([
+      { id: 'i3', deviceId: 'c', recordedAt: 500, occurredAt: 500, type: 'step', payload: 'c' },
+      { id: 'i1', deviceId: 'a', recordedAt: 500, occurredAt: 500, type: 'step', payload: 'a' },
+      { id: 'i2', deviceId: 'b', recordedAt: 500, occurredAt: 500, type: 'step', payload: 'b' },
+    ]);
+    expect((await getAllEvents()).map(e => e.payload)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('orders a null deviceId against a named one deterministically', async () => {
+    const name = freshName();
+    await boot({ dbName: name, reducer: orderReducer });
+    await importEvents([
+      { id: 'n2', deviceId: 'a', recordedAt: 500, occurredAt: 500, type: 'step', payload: 'named' },
+      { id: 'n1', deviceId: null, recordedAt: 500, occurredAt: 500, type: 'step', payload: 'null' },
+    ]);
+    const forward = (await getAllEvents()).map(e => e.payload);
+    expect(forward).toEqual(['null', 'named']);
+  });
+
+  it('does not reuse a stamp carried in by an import', async () => {
+    const name = freshName();
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await boot({ dbName: name, reducer: orderReducer });
+    await importEvents([
+      { id: 'f1', deviceId: null, recordedAt: 1_000_000, occurredAt: 1_000_000, type: 'step', payload: 'imported' },
+    ]);
+    await dispatch('step', 'local');
+    Date.now.mockRestore();
+
+    const events = await getAllEvents();
+    expect(events.map(e => e.payload)).toEqual(['imported', 'local']);
+    expect(new Set(events.map(e => e.recordedAt)).size).toBe(2);
+  });
+});
+
 describe('boot — error handling', () => {
   it('rejects when migrations fail, leaving app unstarted', async () => {
     await expect(

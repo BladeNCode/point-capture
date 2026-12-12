@@ -111,3 +111,67 @@ describe('del', () => {
     await expect(del(db, 'items', 'missing')).resolves.toBeUndefined();
   });
 });
+
+describe('write durability', () => {
+  let db;
+  let dbn = 0;
+
+  beforeEach(async () => {
+    db = await openDB(`durability-${dbn++}`, 1, d => {
+      const store = d.createObjectStore('items', { keyPath: 'id' });
+      store.createIndex('v', 'v', { unique: true });
+    });
+  });
+
+  it('put rejects with the request error and leaves no record when the write fails', async () => {
+    await put(db, 'items', { id: '1', v: 'same' });
+    const err = await put(db, 'items', { id: '2', v: 'same' }).then(() => null, e => e);
+    expect(err?.name).toBe('ConstraintError');
+    expect(await get(db, 'items', '2')).toBe(null);
+  });
+
+  // aborts the transaction once the write request has already succeeded — the shape of a
+  // commit-time failure (quota), where neither tx.error nor req.error is set
+  function abortAfterSuccess(db) {
+    const realTx = db.transaction.bind(db);
+    db.transaction = (...args) => {
+      const tx = realTx(...args);
+      const realStore = tx.objectStore.bind(tx);
+      tx.objectStore = name => {
+        const store = realStore(name);
+        for (const op of ['put', 'delete']) {
+          const realOp = store[op].bind(store);
+          store[op] = arg => {
+            const req = realOp(arg);
+            req.onsuccess = () => tx.abort();
+            return req;
+          };
+        }
+        return store;
+      };
+      return tx;
+    };
+    return () => { db.transaction = realTx; };
+  }
+
+  it('put rejects with a real error when the transaction aborts after the request succeeded', async () => {
+    const restore = abortAfterSuccess(db);
+    const err = await put(db, 'items', { id: '1', v: 'x' }).then(() => null, e => e);
+    restore();
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/aborted/);
+    expect(await get(db, 'items', '1')).toBe(null);
+  });
+
+  it('del rejects with a real error when its transaction aborts after the request succeeded', async () => {
+    await put(db, 'items', { id: '1', v: 'x' });
+    const restore = abortAfterSuccess(db);
+    const err = await del(db, 'items', '1').then(() => null, e => e);
+    restore();
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/aborted/);
+    expect(await get(db, 'items', '1')).toEqual({ id: '1', v: 'x' });
+  });
+});

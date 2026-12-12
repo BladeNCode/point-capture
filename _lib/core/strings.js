@@ -1,5 +1,11 @@
 const _locales = { en: {} };
-let _active = 'en';
+let _active = getLocale();
+
+function _syncLang() {
+  if (typeof document !== 'undefined') document.documentElement.lang = _active;
+}
+
+_syncLang();
 
 export function defineStrings(obj, locale = 'en') {
   if (!_locales[locale]) _locales[locale] = {};
@@ -8,7 +14,14 @@ export function defineStrings(obj, locale = 'en') {
 
 export function setLocale(locale) {
   _active = _locales[locale] ? locale : 'en';
-  if (typeof localStorage !== 'undefined') localStorage.setItem('locale', _active);
+  // Only record an actual choice. Resolving to 'en' with nothing stored is the
+  // default, not a decision — persisting it would make a device that never
+  // picked a language indistinguishable from one that picked English, and no
+  // later navigator.language detection could tell them apart.
+  if (typeof localStorage !== 'undefined' && (_active !== 'en' || localStorage.getItem('locale'))) {
+    localStorage.setItem('locale', _active);
+  }
+  _syncLang();
 }
 
 export function getLocale() {
@@ -30,6 +43,7 @@ export function reset() {
   _locales.en = {};
   _active = 'en';
   if (typeof localStorage !== 'undefined') localStorage.removeItem('locale');
+  _syncLang();
 }
 
 // Test-only: lets strings.test.js undo its own reset()/defineStrings() calls without
@@ -43,4 +57,5 @@ export function _restore(snapshot) {
   for (const k of Object.keys(_locales)) delete _locales[k];
   Object.assign(_locales, snapshot.locales);
   _active = snapshot.active;
+  _syncLang();
 }

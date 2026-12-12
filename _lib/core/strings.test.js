@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { defineStrings, setLocale, getLocale, t, reset, _snapshot, _restore } from './strings.js';
 import { guardSingleton } from './test-helpers.js';
@@ -88,6 +89,59 @@ describe('setLocale / getLocale', () => {
   it('falls back to en for unknown locale', () => {
     setLocale('xx');
     expect(getLocale()).toBe('en');
+  });
+
+  // Issue reported by a consuming app preparing for FR/CA: the old boot call
+  // setLocale(getLocale()) stamped 'en' into localStorage on a fresh device, so
+  // "never chose a language" became indistinguishable from "chose English" and
+  // no later locale detection could tell them apart.
+  it('does not persist the en default on a first boot', () => {
+    setLocale(getLocale());
+    expect(localStorage.getItem('locale')).toBe(null);
+    expect(getLocale()).toBe('en');
+  });
+
+  it('does not persist en when asked for an unregistered locale', () => {
+    setLocale('xx');
+    expect(localStorage.getItem('locale')).toBe(null);
+  });
+
+  it('persists an explicit switch back to en once a locale is stored', () => {
+    defineStrings({}, 'fr');
+    setLocale('fr');
+    setLocale('en');
+    expect(localStorage.getItem('locale')).toBe('en');
+    expect(getLocale()).toBe('en');
+  });
+
+  // A fresh module instance (query string defeats the ES module cache) stands in
+  // for a page load: the stored locale must be active before any component
+  // connects, with no setLocale() call in app/main.js.
+  it('applies the stored locale at module load, without a boot call', async () => {
+    localStorage.setItem('locale', 'fr');
+    const fresh = await import('./strings.js?stored-locale');
+    fresh.defineStrings({ 'foo.bar': 'Bonjour' }, 'fr');
+    expect(fresh.getLocale()).toBe('fr');
+    expect(fresh.t('foo.bar')).toBe('Bonjour');
+    expect(document.documentElement.lang).toBe('fr');
+  });
+});
+
+describe('document lang', () => {
+  it('follows the active locale', () => {
+    defineStrings({}, 'fr');
+    setLocale('fr');
+    expect(document.documentElement.lang).toBe('fr');
+    defineStrings({}, 'ca');
+    setLocale('ca');
+    expect(document.documentElement.lang).toBe('ca');
+  });
+
+  it('reverts to en for an unregistered locale', () => {
+    defineStrings({}, 'fr');
+    setLocale('fr');
+    setLocale('xx');
+    expect(document.documentElement.lang).toBe('en');
   });
 });
 
