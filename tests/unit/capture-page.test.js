@@ -341,7 +341,7 @@ describe('capture-page', () => {
       timer.start();
       await flush();
       timer.halt();
-      await flush();
+      await settleStore();
 
       expect(getState().clockByBout.bc2).toMatchObject({ period: 1, running: false });
     });
@@ -528,8 +528,7 @@ describe('capture-page', () => {
       picker._index = picker._options.indexOf(type);
       picker._syncCurrent();
       picker.shadowRoot.querySelector('#apply').click();
-      await flush();
-      await flush();
+      await settleStore();
     };
 
     beforeEach(async () => {
@@ -586,7 +585,7 @@ describe('capture-page', () => {
       await withdraw(el, id);
       await flush();
       await withdraw(el, id);
-      await flush();
+      await settleStore();
 
       expect(getState().bouts.bmc.cardCounts.A.red).toBe(0);
       expect(getState().bouts.bmc.scoreAfter).toEqual({ A: 0, B: 0 });
@@ -677,8 +676,7 @@ describe('capture-page', () => {
       picker._index = picker._options.indexOf('red');
       picker._syncCurrent();
       picker.shadowRoot.querySelector('#apply').click();
-      await flush();
-      await flush();
+      await settleStore();
     };
 
     it('collapses the card and the point it awarded into a single row', async () => {
@@ -973,7 +971,7 @@ describe('capture-page', () => {
       q(el, '#rack-a').shadowRoot.querySelector('#btn').click();
       await flush();
       q(el, '#card-picker').shadowRoot.querySelector('#apply').click();
-      await flush();
+      await settleStore();
 
       expect(getState().officiatingByBout.bts2[0]).toMatchObject({ matchClockSeconds: 180, period: 1 });
     });
@@ -1375,6 +1373,7 @@ describe('capture-page', () => {
     it('confirming ends the bout and returns to the list', async () => {
       await click(q(el, '#complete-btn'));
       await click(q(el, '#complete-confirm-btn'));
+      await settleStore();
 
       expect(getState().bouts.b2.status).toBe('complete');
       expect(location.pathname).toBe('/');
@@ -1519,9 +1518,11 @@ describe('capture-page', () => {
       q(el, `#rack-${side}`).shadowRoot.querySelector('#btn').click();
       await flush();
     };
+    // Waits for the writes, not a fixed number of ticks: since Socle 1.8.3 a
+    // write resolves on transaction commit, and a red card writes two events.
     const apply = async () => {
       picker().shadowRoot.querySelector('#apply').click();
-      await flush();
+      await settleStore();
     };
 
     it('opens from the fencer\'s own rack, offering all three cards', async () => {
@@ -1629,7 +1630,7 @@ describe('capture-page', () => {
       picker()._index = picker()._options.indexOf('red');
       picker()._syncCurrent();
       await apply();
-      await flush();
+      await settleStore();
 
       expect(getState().bouts.bc.cardCounts.A.red).toBe(1);
       expect(getState().bouts.bc.scoreAfter).toEqual({ A: 0, B: 1 });
@@ -1646,7 +1647,7 @@ describe('capture-page', () => {
       expect(q(el, '#rack-a').getAttribute('cards')).toBe('1,0,0');
 
       await withdraw(el, cardIdAt(el, 0));
-      await flush();
+      await settleStore();
 
       expect(getState().bouts.bc.cardCounts.A.yellow).toBe(0);
       expect(q(el, '#rack-a').getAttribute('cards')).toBe('0,0,0');
@@ -1657,11 +1658,11 @@ describe('capture-page', () => {
       picker()._index = picker()._options.indexOf('red');
       picker()._syncCurrent();
       await apply();
-      await flush();
+      await settleStore();
       expect(getState().bouts.bc.scoreAfter).toEqual({ A: 0, B: 1 });
 
       await withdraw(el, cardIdAt(el, 0));
-      await flush();
+      await settleStore();
 
       expect(getState().bouts.bc.cardCounts.A.red).toBe(0);
       expect(getState().bouts.bc.scoreAfter).toEqual({ A: 0, B: 0 });
@@ -1679,7 +1680,7 @@ describe('capture-page', () => {
       expect(getState().bouts.bc.scoreAfter).toEqual({ A: 0, B: 3 });
 
       await withdraw(el, cardIdAt(el, 0));
-      await flush();
+      await settleStore();
 
       expect(getState().bouts.bc.cardCounts.A.red).toBe(2);
       expect(getState().bouts.bc.scoreAfter).toEqual({ A: 0, B: 2 });

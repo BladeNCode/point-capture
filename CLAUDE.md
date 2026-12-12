@@ -206,7 +206,11 @@ languages may follow.** Do not translate yet — keep everything translatable.
   find keys by scanning for `t('...')`, and a wrapper hides them.
 - Plurals: one/other is enough for en/fr/ca. A language that needs more
   forms needs `Intl.PluralRules` — see the note at the end of `app/strings.js`.
-- `main.js` sets `<html lang>` from the active locale.
+- Socle (1.8.3+) applies the stored locale and sets `<html lang>` when
+  `strings.js` loads. **Never call `setLocale()` at boot** — only for an
+  explicit user choice. At boot it would store 'en' on a device that never
+  chose a language, which blocks detecting one later (`navigator.languages`
+  detection, when added, checks `localStorage.getItem('locale')` directly).
 
 ### Accessibility — cheap wins only
 
@@ -244,10 +248,13 @@ icon-only controls. Existing aria-labels stay, and stay translatable.
 
 ## Common mistakes
 
-- **Assuming `Date.now()` ordering is reliable.** An awaited IDB round-trip
-  can finish inside the same millisecond, so two sequential dispatches can
-  share a timestamp. Pair on ids, never on order — this caused a real bug
-  where a red card and its point rendered as two rows.
+- **Assuming `occurredAt` ordering is reliable.** Two sequential dispatches
+  can share a millisecond. The store's replay order is safe (Socle 1.8.3
+  makes `recordedAt` strictly increasing per device), but `occurredAt` — the
+  field to read for display — can still tie, and anything sorted by it (the
+  bout log) must pair on ids, never on order. This caused a real bug where a
+  red card and its point rendered as two rows. `recordedAt` is the ordering
+  key, not an exact clock reading.
 - **Dispatching from a UI component.** UI components emit; pages dispatch.
   Capture acts go through `schema/commands.js`.
 - **Reading a column of scores as a tally.** A voided row's stored score is a
@@ -396,12 +403,9 @@ made. Some proposals are declined with better reasoning than ours; for
 example, the declined `app/migrations.js` hook is why `app/store/local-tags.js`
 uses its own database (the full argument is in that file).
 
-Known upstream candidates (reported, check before re-reporting):
-`setLocale()` persists the fallback locale on first boot and never sets
-`<html lang>` (done in `main.js` for now); and replay order is undefined for
-events from one device recorded in the same millisecond — the boot sort's
-tie-break is not a valid comparator — so a red card and its point can replay
-in the opposite order from how they happened.
+Reported from here and fixed in Socle 1.8.3: the locale default being stored
+as a user choice, `<html lang>` never being set, same-millisecond events
+replaying in random order, and writes resolving before they were durable.
 
 ### `npx socle update`
 

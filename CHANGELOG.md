@@ -6,6 +6,22 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.5.1] — 2026-12-12
+
+### Changed
+- Updated Socle to 1.8.5, which carries four fixes reported from this app: the
+  default language is no longer stored as if the user had chosen English (so a
+  device can later follow its own language once French and Catalan ship),
+  `<html lang>` now follows the active language, events recorded in the same
+  millisecond replay in the order they happened, and a save only counts once
+  it is actually on disk.
+- Starting a new bout now waits for it to be saved before opening the capture
+  screen.
+
+### Removed
+- The app's own boot-time locale call and `<html lang>` line, now that Socle
+  handles both.
+
 ## [0.5.0] — 2026-12-12
 
 ### Added

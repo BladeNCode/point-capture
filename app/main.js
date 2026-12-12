@@ -1,6 +1,5 @@
 import './strings.js';
 import { initTheme } from '../_lib/core/theme/theme.js';
-import { setLocale, getLocale } from '../_lib/core/strings.js';
 import { boot } from '../_lib/core/store/store.js';
 import { reducer } from './store/reducer.js';
 import { DB_NAME } from './store/db-name.js';
@@ -15,12 +14,10 @@ import './pages/capture-page.js';
 import './pages/not-found-page.js';
 
 
+// The stored locale and <html lang> are applied by Socle's strings.js when it
+// loads (1.8.3+). No boot call: setLocale() here would store 'en' on a device
+// that never chose a language, and block detecting one later.
 initTheme();
-setLocale(getLocale());
-// index.html ships lang="en". The active locale has to reach the document, or
-// the browser hyphenates, picks fonts for, and CSS-uppercases every other
-// language by English rules.
-document.documentElement.lang = getLocale();
 
 await boot({ dbName: DB_NAME, reducer });
 

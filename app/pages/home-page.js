@@ -104,7 +104,7 @@ class HomePage extends AppElement {
     });
   }
 
-  _startBout() {
+  async _startBout() {
     const sr = this.shadowRoot;
     const { weapon, format } = sr.querySelector('#new-bout-form').value;
     const boutId = uuid();
@@ -112,15 +112,17 @@ class HomePage extends AppElement {
     // Capture depth isn't a per-bout question while the app is scoped to
     // refereeing — every bout uses the simple entry path. The field stays on
     // the event so the richer presets can return without a migration.
-    dispatch(BOUT_CREATED, {
+    sr.querySelector('#new-bout-modal').close();
+    // Awaited, so the capture screen opens on a bout that exists. Not relied
+    // on for correctness — <bout-capture> accepts its data in any order — but
+    // it avoids a frame with no bout on screen.
+    await dispatch(BOUT_CREATED, {
       boutId,
       weapon,
       participants: {},
       presetId: DEFAULT_PRESET_ID,
       format,
     });
-
-    sr.querySelector('#new-bout-modal').close();
     navigate(`/bout/${boutId}/capture`);
   }
 }
