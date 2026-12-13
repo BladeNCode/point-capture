@@ -34,10 +34,10 @@ export default defineConfig({
     // the symlink and real paths were all tried); the submodule fixed it,
     // because the files are now genuinely inside the root.
     //
-    // What that revealed, worth knowing before any threshold is set: the
-    // shared components are markedly less covered than the app.
-    // card-picker.js sits at 48% branch and sound.js at 43% statements,
-    // because Web Audio and scroll-snap paging are both awkward in a Node
-    // test environment. Neither gap was visible before.
+    // What that revealed: card-picker.js at 48% branch and sound.js at 43%
+    // statements, because scroll-snap paging and Web Audio are both awkward
+    // in a Node test environment. Both have since had tests of their own
+    // (2026-12-13: card-picker ~90% branch, sound.js 100%), so the shared
+    // components are no longer the weak spot a threshold would trip on.
   },
 });
