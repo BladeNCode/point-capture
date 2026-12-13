@@ -138,6 +138,22 @@ Rules the data encodes:
   keep `cardType` and add `cardClass: 'disciplinary' | 'passivity'`, rather
   than inventing `p-yellow`-style types. `cardCounts` is derived, so
   reshaping it costs nothing stored.
+- **Write down each event's fields, starting with `cardClass`.** Today only
+  the type *names* are written down; the fields inside each event are
+  implied by `commands.js` and the fold. Yet a field is already permanent
+  once it is stored — renaming `pairId` would unpair every past double —
+  so a written list makes visible a commitment that already exists rather
+  than adding one. Keep it open, because the object is still evolving: a
+  few lines per type in `vocabulary/events.js`, each field marked
+  *stable* (in real logs; never rename or repurpose) or *provisional*
+  (shape still moving), unknown fields always allowed, nothing rejected.
+  Do it the next time an event gains a field, `cardClass` first. Start
+  from doc 06's "As built" table (payloads as written, 2026-12-12), checked
+  against `commands.js`.
+  **Enforcement waits for Share**: an import check is built from this list
+  when untrusted files first arrive, decided in that feature's `/scope`,
+  and must stay as tolerant as the protocol (unknown types and reasons are
+  kept).
 - **Priority** is coming back as a control (`priority:assigned` already
   exists in the data).
 - **One device per bout, in Pret Compet.** A referee picks a bout to judge,
